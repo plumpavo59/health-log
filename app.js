@@ -1,4 +1,4 @@
-/* Life HQ phone app: Today (dashboard) and Health log in one page.
+/* app.js v97 · Life HQ phone app: Today (dashboard) and Health log in one page.
    Each Home Screen icon opens on its own tab and is paired separately (iPhone keeps
    each icon's storage apart). Talks only to the Ru - Inbox Receiver script. */
 'use strict';
@@ -7,7 +7,7 @@ if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = func
 if (!DocumentFragment.prototype.replaceChildren) DocumentFragment.prototype.replaceChildren = Element.prototype.replaceChildren;
 if (!Object.fromEntries) Object.fromEntries = (it) => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };
 if (!String.prototype.replaceAll) String.prototype.replaceAll = function (a, b) { return this.split(a).join(b); };
-const APP_VERSION = 'v95 · 24 Nov';
+const APP_VERSION = 'v97 · 30 Nov';
 const ROOT = document.documentElement;
 /* v40 share mode: a link ending #share=<receiver id> opens a view-only Health page for one person, who
    unlocks it with their own password (Sharing tab in the health tracker). Nothing can be logged from it. */
@@ -360,30 +360,51 @@ let sending = false;
 
 /* Wake check-ins come in two stages: in bed (Period Wake) and getting up (Period Getting up). */
 const wokeToday = () => !!(cfg.today && cfg.today.wakeAt) || recent.some((r) => r.hday === healthKey(new Date()) && r.wake && r.status !== 'failed');
-const upToday = () => !!(cfg.today && cfg.today.upAt) || recent.some((r) => r.hday === healthKey(new Date()) && r.up && r.status !== 'failed');
 const guessStage = () => (wokeToday() ? 'up' : 'bed');
-/* v92 (Ru, 20 Nov: "I check in either in bed or out of bed"): the check-in has one In bed switch instead of
-   Wake / Day / Bed. Its first guess comes from the sleep taps: in bed after tonight's Into bed, and in the morning
-   until Out of bed (or a check-in that wasn't in bed); late at night too. The tracker's Period still follows the
-   old meaning, worked out here: in bed before getting up today = Wake (in bed on waking), in bed otherwise = Bed,
-   out of bed = Day (the receiver turns that into Morning / Midday / Afternoon / Evening by the clock). */
-function guessInBed() {
-  const now = new Date(), h = now.getHours(), mins = h * 60 + now.getMinutes(), m = sleepMarks();
-  if (m.bed) return true;
-  if (m.up || upToday()) return mins >= 23 * 60 + 30 || h < 4;
-  if (h >= 4 && h < 15) return !uprightToday();
-  return mins >= 23 * 60 + 30 || h < 4;
+function checkinTime() { return pickedTime() || S.time; }
+
+function checkinSleepContext(when) {
+  const key = healthKey(when);
+  if (key === healthKey(new Date())) {
+    const marks = sleepMarks();
+    const getUp = /^\d{2}:\d{2}$/.test((cfg.today || {}).upAt || '') ? sleepSlotDate('up', cfg.today.upAt).getTime() : 0;
+    return { bed: marks.bed ? marks.bed.t : 0, up: marks.up ? marks.up.t : getUp };
+  }
+  const night = symDay(key);
+  if (!night || !/^\d{2}:\d{2}$/.test(night.up || '') || (night.os && night.os.upGuess)) return { bed: 0, up: 0 };
+  const up = keyToDate(key);
+  const [hours, minutes] = night.up.split(':').map(Number);
+  if (hours < DAY_START_HOUR) up.setDate(up.getDate() + 1);
+  up.setHours(hours, minutes, 0, 0);
+  return { bed: 0, up: up.getTime() };
 }
-const ciInBed = () => (typeof S.inBed === 'boolean' ? S.inBed : guessInBed());
-function ciPeriod() {
-  if (!ciInBed()) return 'Day';
-  const h = new Date().getHours(), m = sleepMarks();
-  return h >= 4 && h < 16 && !m.bed && !m.up && !upToday() ? 'Wake' : 'Bed';
+
+function guessInBed(when) {
+  const { bed, up } = checkinSleepContext(when);
+  const t = when.getTime(), h = when.getHours();
+  if (bed && bed <= t && bed > up) return true;
+  if (up && up <= t) return false;
+  if (uprightToday()) return false;
+  return h < 15 || h >= 23 && when.getMinutes() >= 30;
+}
+
+function ciInBed(at = checkinTime()) {
+  const key = at ? at.getTime() : null;
+  if (typeof S.inBed === 'boolean' && S.inBedFor === key) return S.inBed;
+  // A past check-in needs a posture for that moment. The current day's guess is for live check-ins.
+  return at ? null : guessInBed(new Date());
+}
+
+function ciPeriod(when, inBed) {
+  if (!inBed) return 'Day';
+  const h = when.getHours(), t = when.getTime(), { bed, up } = checkinSleepContext(when);
+  if (h < DAY_START_HOUR || (bed && bed <= t) || (up && up <= t)) return 'Bed';
+  return h < 16 || up > t ? 'Wake' : 'Bed';
 }
 
 const S = {
   suppOn: false, supps: [],
-  open: false, period: null, stage: null, inBed: null, scores: {}, checkNote: '', calMed: null, moment: [], momentNote: '',
+  open: false, period: null, stage: null, inBed: null, inBedFor: null, scores: {}, checkNote: '', calMed: null, moment: [], momentNote: '',
   bristol: null, size: null, urgent: false, bpain: '', bowelNote: '',
   meds: [], doses: {}, food: '', time: null, timeOpen: false,
   sheet: null, sheetFresh: false, refreshing: false, inboxText: '', inboxStatus: '', dirty: false,
@@ -821,7 +842,7 @@ function checkinView() {
   if (S.open) {
     const inBed = ciInBed();
     html += '<div id="check-body" style="display:flex;flex-direction:column;gap:14px">' +
-      '<div class="grid2" role="group" aria-label="Where are you">' + [[true, 'In bed'], [false, 'Up']].map(([b, l]) =>
+      '<div id="check-posture" class="grid2" role="group" aria-label="Check-in posture">' + [[true, 'In bed'], [false, 'Up']].map(([b, l]) =>
         '<button type="button" class="seg" data-act="inbed" data-v="' + b + '" aria-pressed="' + (inBed === b) + '">' + l + '</button>').join('') + '</div><div>' +
       SCALES.map(([k, l]) => {
         const v = S.scores[k], set = v !== undefined;
@@ -843,10 +864,10 @@ function checkinView() {
    Each item: { key, label, from, until, opts: [[value, button]], once, morning, note }. Saved as "<note>: <value>". */
 const watchList = () => (Array.isArray(cfg.watch) ? cfg.watch : []).filter((w) => w && w.key && w.label && Array.isArray(w.opts) && w.opts.length)
   .map((w) => Object.assign({}, w, { text: (v) => (w.note || w.label) + ': ' + v }));
-function watchActive() {
-  const k = healthKey(new Date());
-  const h = new Date().getHours();  // v88 (Ru, 14 Nov): morning items only 04:00–14:00
-  return watchList().filter((w) => k >= w.from && k <= w.until && !(w.morning && (h < 4 || h >= 14)) && !(w.once && LS.get('watch.' + w.key, '') === k));
+function watchActive(when = checkinTime() || new Date()) {
+  const k = healthKey(when);
+  const h = when.getHours();  // v88 (Ru, 14 Nov): morning items only 04:00–14:00
+  return watchList().filter((w) => k >= w.from && k <= w.until && !(w.morning && (h < 4 || h >= 14)) && !(w.once && [].concat(LS.get('watch.' + w.key, [])).includes(k)));
 }
 function watchView() {
   const ws = watchActive();
@@ -855,7 +876,7 @@ function watchView() {
     w.opts.map(([v, l]) => '<button type="button" class="moment-btn" data-act="watch" data-k="' + w.key + '" data-v="' + v + '" aria-pressed="' + (S.watch[w.key] === v) + '">' + esc(l) + '</button>').join('') +
     '</div></div>').join('') + '</div>';
 }
-const watchPicked = () => watchList().filter((w) => S.watch[w.key]);
+const watchPicked = (when) => watchActive(when).filter((w) => S.watch[w.key]);
 const WAKE_FLAGS = [['taste', 'Bad taste', 'bad taste on waking: yes'], ['tinnitus', 'Tinnitus', 'tinnitus on waking: yes'], ['throat', 'Sore throat', 'sore throat on waking: yes']];
 /* Typing guard: background refreshes (saving, config, the 60 s tick) wait until you leave the text box,
    so the box doesn't lose focus mid-word. Taps you make still re-render straight away, keeping your place. */
@@ -1494,9 +1515,18 @@ function localInputValue(d) { return dayKey(d) + 'T' + hm(d); }
 function updateCheckButton() {
   const b = $('check-save');
   if (!b) return;
-  const n = Object.keys(S.scores).length + (S.moment.length ? 1 : 0) + watchPicked().length;
-  b.disabled = !n;
-  b.textContent = n ? 'Save check-in · ' + n + (n === 1 ? ' entry' : ' entries') : 'Save check-in';
+  const inBed = ciInBed();
+  const posture = $('check-posture');
+  if (posture) posture.querySelectorAll('button').forEach((button) => {
+    button.setAttribute('aria-pressed', String(inBed === (button.dataset.v === 'true')));
+  });
+  const scores = Object.keys(S.scores).length;
+  const watches = watchPicked().length;
+  const n = scores + (S.moment.length ? 1 : 0) + watches;
+  b.disabled = !n || inBed === null || (watches > 0 && !scores);
+  if (inBed === null) b.textContent = 'Choose In bed or Up';
+  else if (watches && !scores) b.textContent = 'Add a symptom rating to save watch answers';
+  else b.textContent = n ? 'Save check-in · ' + n + (n === 1 ? ' entry' : ' entries') : 'Save check-in';
 }
 
 function saveLocal() { LS.set('recent', recent.slice(0, 40)); LS.set('queue', queue); }
@@ -1510,8 +1540,9 @@ function pickedTime() {
 }
 
 function commit(kind, payload, label, extra) {
-  const when = S.time || pickedTime() || new Date();
-  const timeSet = !!(S.time || pickedTime());
+  const chosen = pickedTime() || S.time;
+  const when = chosen || new Date();
+  const timeSet = !!chosen;
   const entry = Object.assign({ kind, entryId: newId(), time: when.toISOString(), timeSet }, payload);
   recent.unshift(Object.assign({ id: entry.entryId, day: dayKey(when), hday: healthKey(when), hm: hm(when), at: when.toISOString(), text: label, kind, status: 'pending' }, extra || {}));
   S.time = null; S.timeOpen = false;
@@ -1597,7 +1628,7 @@ async function logRefreshConfig() {
     if (SHARE_ID && res && !res.success && res.auth !== false) SHR.loadError = res.error || 'No answer.';
     if (res && res.success) {
       cfg = { meds: res.meds || FALLBACK.meds, foods: res.foods || [], trial: res.trial || null, history: res.history || null, symptoms: res.symptoms || null, recentMeds: res.recentMeds,
-        supps: res.supps || [], todayLog: res.todayLog, todayHday: healthKey(new Date()), at: asked, plan: res.plan || null, suppPlan: res.suppPlan || null, episodes: res.episodes || [], share: res.share || null, clarity: !!res.clarity, today: res.today || FALLBACK.today };
+        supps: res.supps || [], suppOrder: res.suppOrder, watch: res.watch || [], todayLog: res.todayLog, todayHday: healthKey(new Date()), at: asked, plan: res.plan || null, suppPlan: res.suppPlan || null, episodes: res.episodes || [], share: res.share || null, clarity: !!res.clarity, today: res.today || FALLBACK.today };
       if ($('medications') && !$('medications').hidden) renderRecentMeds();
       if (S.sheet && document.activeElement && /INPUT/.test(document.activeElement.tagName) && document.activeElement.closest('#sheet')) {
         LS.set('config', { data: cfg, day: dayKey(new Date()) });   // don't rebuild a sheet while typing in it
@@ -1674,11 +1705,15 @@ function logAct(el) {
     return;
   }
   if (act === 'toggle') {
-    S.open = !S.open; if (S.open && typeof S.inBed !== 'boolean') S.inBed = guessInBed(); logRender();
+    S.open = !S.open; logRender();
     // Bring the check-in to the top of the screen so the sliders are in view.
     if (S.open) requestAnimationFrame(() => { const c = document.querySelector('#log-main section[aria-label="Check-in"]'); if (c) c.scrollIntoView({ behavior: 'smooth', block: 'start' }); });
   }
-  else if (act === 'inbed') { S.inBed = v === 'true'; logRender(); }
+  else if (act === 'inbed') {
+    const at = checkinTime();
+    S.inBed = v === 'true'; S.inBedFor = at ? at.getTime() : null;
+    logRender();
+  }
   else if (act === 'bristol') { S.bristol = S.bristol === Number(v) ? null : Number(v); logRender(); }
   else if (act === 'size') { S.size = S.size === v ? null : v; logRender(); }
   else if (act === 'urgent') { S.urgent = !S.urgent; logRender(); }
@@ -1819,22 +1854,28 @@ function logAct(el) {
   }
   else if (act === 'bc-amt') { S.bcAmt = S.bcAmt === v ? null : v; logRender(); if (S.bcAmt === 'g') { const g = document.querySelector('#sheet .bc-grams'); if (g) g.focus(); } }
   else if (act === 'checkin') {
-    const period = ciPeriod(), inBed = period !== 'Day';
-    const stage = period === 'Wake' ? 'bed' : '';
+    const at = checkinTime(), when = at || new Date(), inBed = ciInBed(at);
+    if (inBed === null) return;
+    const period = ciPeriod(when, inBed), stage = period === 'Wake' ? 'bed' : '';
     const n = Object.keys(S.scores).length;
     const mos = S.moment.filter((m) => MOMENTS.includes(m));
-    const fl = watchPicked().length;  // v85: a watch answer alone still saves
-    if (!n && !mos.length && !fl) return;
-    const note = S.checkNote.trim(), at = S.time;
+    const answers = watchPicked(when);
+    if (!n && (!mos.length || answers.length)) return;
+    const note = S.checkNote.trim();
     // Each moment is its own entry (kept out of day scores); the note goes with each.
     mos.forEach((mo) => { S.time = at; commit('moment', { moment: mo, note }, mo + (note ? ' · ' + note : '')); S.time = at; });
-    if (!n && !fl) { S.moment = []; S.checkNote = ''; S.open = false; S.inBed = null; logRender(); return; }
+    if (!n) { S.moment = []; S.watch = {}; S.checkNote = ''; S.open = false; S.inBed = null; logRender(); return; }
     // Receivers before HealthLog v13 only know "fog" (10 = heavy fog), so send that too until it's updated.
     const sc = Object.assign({}, S.scores);
     if (typeof sc.clarity === 'number') sc.fog = 10 - sc.clarity;
-    const watched = watchPicked().map((w) => w.text(S.watch[w.key]));
+    const watched = answers.map((w) => w.text(S.watch[w.key]));
     const ciNote = [watched.length ? 'Watch: ' + watched.join('; ') : '', S.checkNote.trim()].filter(Boolean).join('. ');
-    watchPicked().forEach((w) => { if (w.once) LS.set('watch.' + w.key, healthKey(new Date())); });
+    const checkinDay = healthKey(when), oldestWatchDay = addDays(healthKey(new Date()), -4);
+    answers.filter((w) => w.once).forEach((w) => {
+      const key = 'watch.' + w.key;
+      const days = [].concat(LS.get(key, [])).filter((day) => day >= oldestWatchDay);
+      LS.set(key, Array.from(new Set(days.concat(checkinDay))));
+    });
     S.watch = {};
     commit('checkin', { period, stage, scores: sc, note: ciNote, sleep: {} },
       'Check-in (' + (inBed ? 'in bed' : 'up') + ')' + (n ? ' · ' + n + (n === 1 ? ' rating' : ' ratings') : '') + (watched.length ? ' · ' + watched.join(', ') : ''), { wake: period === 'Wake', period });
@@ -1887,6 +1928,7 @@ document.addEventListener('change', (ev) => {
     } else d = t.value ? new Date(t.value) : null;
     if (d && !isNaN(d) && d.getTime() <= Date.now() + 10 * 60000 && d.getTime() >= Date.now() - 3 * 86400000) {
       S.time = d; S.timeOpen = false; S.timeDirty = true;
+      updateCheckButton();
       const lab = t.closest('.time-pick-wrap') && t.closest('.time-pick-wrap').querySelector('.time-pick');
       if (lab) { lab.classList.add('set'); [...lab.childNodes].forEach((n) => { if (n.nodeType === 3) n.textContent = (dayKey(d) === dayKey(new Date()) ? '' : d.toLocaleDateString('en-GB', { weekday: 'short' }) + ' ') + hm(d); }); }
     } else S.timeBad = true;
@@ -2054,89 +2096,79 @@ function browseDay(delta) {
 }
 function stampTime(ms) { const d = new Date(ms); return (dayKey(d) === dayKey(new Date()) ? '' : d.toLocaleDateString('en-GB', { weekday: 'short' }) + ' ') + hm(d); }
 
-/** Shows the saved copy at once (for the normal "today" view), then asks Google for a fresh one. */
-/* v89 (B1, 18 Nov): up to 3 open questions from Life HQ › Questions, answered with one tap. A tap sends
-   "Answer Q-…: <option>" to the inbox (same queue as Add to inbox, so it works offline); the inbox run applies it
-   and marks the question Answered. Answered ones are hidden here straight away. Needs receiver v89 ("questions"). */
-/* v91 (Ru, 20 Nov): one "Upkeep" line on Today from Ru - Sort's summary (Life HQ › Sort!C1, rebuilt hourly by Sort),
-   e.g. "Upkeep · 68 to sort, about 33 min · 59 to clear out". Tapping it opens Sort. Needs receiver Api.gs v91
-   ("upkeep"); with an older receiver the line just stays hidden. The last copy is kept so it shows at once. */
-const UP = { data: LS.get('upkeep', null), at: 0 };
+/* Sort publishes the counts and its current web app link together in Life HQ. */
+const UP = { data: LS.get('upkeep', null), at: 0, loading: false, failed: false };
 async function loadUpkeep(force) {
-  if (!Conn.paired() || SHARE_ID) return;
+  if (!Conn.paired() || SHARE_ID || UP.loading) return;
+  if (!force && Date.now() - UP.at < 120000) return;
+  UP.loading = true;
+  UP.failed = false;
   renderUpkeep();
-  if (!force && Date.now() - UP.at < 10 * 60000) return;
   try {
     const res = await api({ action: 'upkeep' });
-    if (res && res.success) { UP.data = res.upkeep || null; UP.at = Date.now(); LS.set('upkeep', UP.data); }
-  } catch (e) { /* offline or older receiver */ }
-  renderUpkeep();
+    if (res && res.success) {
+      UP.data = res.upkeep || null;
+      UP.at = Date.now();
+      LS.set('upkeep', UP.data);
+    } else {
+      UP.failed = true;
+    }
+  } catch (e) {
+    UP.failed = true;
+  } finally {
+    UP.loading = false;
+    renderUpkeep();
+  }
 }
+
 function sortEnter() {
   const v = $('sort-view');
   if (!v) return;
   if (!v.dataset.built) {
-    v.innerHTML = '<div class="top"><span class="eyebrow">LIFE HQ</span></div><div class="day-head"><h1>Sort</h1><p class="muted">Upkeep, whenever you feel like sorting.</p></div>' +
-      '<a id="upkeep" class="upkeep" target="_blank" rel="noopener" hidden></a>' +
-      '<p id="sort-empty" class="muted calm" hidden>Sort’s summary shows here once the receiver has Api.gs v91.</p>' +
-      '<section id="questions" class="questions" aria-label="Quick questions" hidden></section>';
+    v.innerHTML = '<div class="top"><span class="eyebrow">LIFE HQ</span><div class="top-actions">' +
+      '<button type="button" class="icon-btn" id="sort-refresh" aria-label="Refresh Sort summary">' + REFRESH_SVG + '</button>' +
+      '</div></div><div class="day-head"><h1>Sort</h1></div>' +
+      '<a id="upkeep" class="upkeep" hidden></a>' +
+      '<p id="sort-empty" class="muted calm" role="status" hidden></p>';
+    $('sort-refresh').onclick = () => loadUpkeep(true);
     v.dataset.built = '1';
   }
-  if (!Conn.paired()) { $('sort-empty').hidden = false; $('sort-empty').textContent = 'Pair this device in Settings to see Sort here.'; return; }
-  loadUpkeep(false); loadQuestions(false);
+  renderUpkeep();
+  loadUpkeep(false);
 }
+
 function renderUpkeep() {
-  const el = $('upkeep');
-  if ($('sort-empty')) $('sort-empty').hidden = !!(UP.data && UP.data.url);
-  if (!el) return;
+  const el = $('upkeep'), status = $('sort-empty'), refresh = $('sort-refresh');
+  if (!el || !status || !refresh) return;
+  const paired = Conn.paired() && !SHARE_ID;
   const u = UP.data;
-  const ok = u && /^https:\/\/script\.google\.com\//.test(String(u.url || ''));
-  el.hidden = !ok;
-  if (!ok) { el.textContent = ''; return; }
-  const n = Number(u.today) || 0, min = Number(u.minutes) || 0, old = Number(u.clearOut) || 0;
-  const parts = [n ? n + ' to sort' + (min ? ', about ' + min + ' min' : '') : 'Nothing waiting today'];
-  if (old) parts.push(old + ' to clear out');
-  const built = String(u.builtAt || ''), stale = built && built.slice(0, 10) !== healthKey(new Date());
+  const valid = paired && u && /^https:\/\/script\.google\.com\//.test(String(u.url || ''));
+  refresh.disabled = !paired || UP.loading;
+  refresh.classList.toggle('busy', UP.loading);
+  refresh.setAttribute('aria-busy', String(UP.loading));
+  el.hidden = !valid;
+  status.hidden = Boolean(valid && !UP.failed);
+  if (!valid) {
+    el.removeAttribute('href');
+    el.textContent = '';
+    status.textContent = !paired ? 'Pair this device in Settings to open Sort.'
+      : UP.loading ? 'Loading Sort…'
+      : UP.failed ? 'Couldn’t load Sort. Tap Refresh to try again.'
+      : 'Sort hasn’t published a link yet.';
+    return;
+  }
+  const today = Number(u.today) || 0, minutes = Number(u.minutes) || 0, backlog = Number(u.clearOut) || 0;
+  const parts = [today + ' today' + (today && minutes ? ' · about ' + minutes + ' min' : '')];
+  if (backlog) parts.push(backlog + ' in Backlog');
+  const built = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(String(u.builtAt || ''));
+  const stamp = built ? 'Last updated ' + built[3] + '/' + built[2] + ' at ' + built[4] : 'Last published counts';
   el.href = u.url;
   el.innerHTML = '<span class="upkeep-k">Open Sort</span><span class="upkeep-v">' + esc(parts.join(' · ')) +
-    (stale ? ' <span class="small">(as of ' + esc(built.slice(5, 10).split('-').reverse().join('/')) + ')</span>' : '') +
-    '</span><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
-  el.setAttribute('aria-label', 'Upkeep: ' + parts.join(', ') + '. Opens Sort.');
+    ' <span class="small">· ' + esc(stamp) + '</span></span>' +
+    '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>';
+  status.textContent = UP.failed ? 'Couldn’t refresh. The last published link is still available.' : '';
 }
-const Q = { items: [], at: 0 };
-async function loadQuestions(force) {
-  if (!Conn.paired() || SHARE_ID) return;
-  if (force || Date.now() - Q.at > 10 * 60000) {
-    try {
-      const res = await api({ action: 'questions' });
-      if (res && res.success && Array.isArray(res.questions)) { Q.items = res.questions; Q.at = Date.now(); }
-    } catch (e) { /* older receiver or offline: the card just stays hidden */ }
-  }
-  renderQuestions();
-}
-function renderQuestions() {
-  const el = $('questions');
-  if (!el) return;
-  const done = LS.get('qAnswered', {});
-  const list = Q.items.filter((q) => q && q.id && !done[q.id] && Array.isArray(q.options) && q.options.length).slice(0, 3);
-  el.hidden = !list.length;
-  el.innerHTML = !list.length ? '' : '<h2 class="task-tier">Quick questions</h2>' + list.map((q) =>
-    '<div class="q-item"><p class="q-text">' + esc(q.question) + '</p><div class="q-btns">' +
-    q.options.map((o) => '<button type="button" class="moment-btn" data-qid="' + esc(q.id) + '" data-qopt="' + esc(o) + '">' + esc(o) + '</button>').join('') +
-    '</div></div>').join('') + '<p class="small">A tap goes to the inbox. For longer answers, use a sort session.</p>';
-}
-document.addEventListener('click', (e) => {
-  const b = e.target.closest && e.target.closest('[data-qid]');
-  if (!b) return;
-  const id = b.dataset.qid, opt = b.dataset.qopt;
-  queueInbox('Answer ' + id + ': ' + opt, 'questions');
-  inboxFlush(true);
-  const done = LS.get('qAnswered', {}); done[id] = Date.now();
-  Object.keys(done).forEach((k) => { if (Date.now() - done[k] > 30 * 86400000) delete done[k]; });
-  LS.set('qAnswered', done);
-  renderQuestions();
-  toast('Answered: ' + opt);
-});
+
 async function loadDay(clear) {
   const request = ++T.req;
   const choice = T.choice;
@@ -4254,10 +4286,19 @@ function sleepPatterns(T2) {
   const nightsQ = list.filter((d) => typeof d.d.q === 'number');
   const nightsH = list.filter((d) => typeof d.d.sl === 'number');
   const nightsB = list.filter((d) => bedMinutes(d.d.bt) !== null);
+  const nights = list.map((d) => nightOf(d.d));
   const dist = nightsQ.filter((d) => typeof d.d.z === 'number');
   const p = { title: 'Sleep patterns', stats: [], comps: [] };
-  if (nightsB.length >= 3) p.stats.push({ label: 'Usual bedtime', value: clockText(mean1(nightsB.map((d) => bedMinutes(d.d.bt)))), sub: nightsB.length + ' nights' });
-  if (nightsH.length >= 3) p.stats.push({ label: 'Hours in bed', value: mean1(nightsH.map((d) => d.d.sl)).toFixed(1), sub: 'average' });
+  const sleepStat = (label, values, format) => {
+    const usable = values.filter((value) => typeof value === 'number' && Number.isFinite(value));
+    if (usable.length >= 3) p.stats.push({ label, value: format(mean1(usable)), sub: usable.length + ' nights' });
+  };
+  sleepStat('Into bed at', nights.map((night) => night.inBed), clockText);
+  sleepStat('Fell asleep at', nights.map((night) => night.bed), clockText);
+  sleepStat('Woke at', list.map((x) => clockMin(x.d.wk)), clockText);
+  sleepStat('Out of bed at', nights.map((night) => night.up), clockText);
+  sleepStat('Time to get up', nights.map((night) => night.tgu), minText);
+  sleepStat('Hours asleep', nightsH.map((x) => x.d.sl), (hours) => hours.toFixed(1) + ' h');
   if (nightsQ.length >= 3) p.stats.push({ label: 'Sleep quality', value: mean1(nightsQ.map((d) => d.d.q)).toFixed(1) + '/10', sub: 'average' });
   if (dist.length >= 4) p.stats.push({ label: 'Disturbed', value: mean1(dist.map((d) => d.d.z)).toFixed(1) + '/5', sub: 'average' });
   const compare = (title, a, b, aLabel, bLabel, bName) => {

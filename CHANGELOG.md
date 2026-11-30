@@ -3,6 +3,16 @@
 Newest first. The version shows in Settings › About (APP_VERSION in app.js) and in the service worker cache name (sw.js).
 Older releases (v21–v88) are listed in Drive › _LIFE HQ › History › Life HQ history.
 
+## v97 · 30 Nov 2026 (ChatGPT)
+- The Dashboard’s Sort tab links to the current Sort deployment in the same browser tab. It shows the last published counts and their timestamp, with a manual refresh.
+- Questions and inbox questions are answered in Sort. Removed the duplicate Quick Questions controls from the Dashboard.
+- Includes the check-in and sleep changes from v96. No receiver update required.
+
+## v96 · 30 Nov 2026 (ChatGPT)
+- Check-ins with a selected time ask whether you were in bed or up at that time. The recorded date and time now drive the check-in period and watch list.
+- The check-in loads the watch questions from Log settings again, including short medication-trial questions. Watch answers save with a symptom rating.
+- Sleep patterns show separate averages for getting into bed, falling asleep, waking, getting out of bed and time to get up. Hours asleep is labelled separately.
+
 ## v95 · 24 Nov 2026 (ChatGPT)
 - Health comparisons: keep highlighted medication and activity results in their table columns. Keep arrows with values, and stack medication sample counts below the change.
 - Log and other views: notices have a translucent background and let taps through. Passive notices move to the top; Undo stays in its usual place and remains tappable.
