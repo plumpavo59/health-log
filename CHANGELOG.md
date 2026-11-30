@@ -3,6 +3,10 @@
 Newest first. The version shows in Settings › About (APP_VERSION in app.js) and in the service worker cache name (sw.js).
 Older releases (v21–v88) are listed in Drive › _LIFE HQ › History › Life HQ history.
 
+## v98 · 30 Nov 2026 (Claude)
+- Links can open a tab directly: add #tab=today, ahead, sort, money, trends (Health) or log to the app address. Used by the new Life HQ home and its home-screen shortcuts. A hidden tab still won't open.
+- Pairs with receiver Api.gs v98 (approve new devices from Life HQ › Devices). The app works with either receiver version.
+
 ## v97 · 30 Nov 2026 (ChatGPT)
 - The Dashboard’s Sort tab links to the current Sort deployment in the same browser tab. It shows the last published counts and their timestamp, with a manual refresh.
 - Questions and inbox questions are answered in Sort. Removed the duplicate Quick Questions controls from the Dashboard.

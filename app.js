@@ -7,13 +7,16 @@ if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = func
 if (!DocumentFragment.prototype.replaceChildren) DocumentFragment.prototype.replaceChildren = Element.prototype.replaceChildren;
 if (!Object.fromEntries) Object.fromEntries = (it) => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };
 if (!String.prototype.replaceAll) String.prototype.replaceAll = function (a, b) { return this.split(a).join(b); };
-const APP_VERSION = 'v97 · 30 Nov';
+const APP_VERSION = 'v98 · 30 Nov';
 const ROOT = document.documentElement;
 /* v40 share mode: a link ending #share=<receiver id> opens a view-only Health page for one person, who
    unlocks it with their own password (Sharing tab in the health tracker). Nothing can be logged from it. */
 const SHARE_ID = (/[#&]share=([\w-]{20,120})/.exec(location.hash) || [])[1] || '';
 if (SHARE_ID) ROOT.classList.add('share-mode');
 const START = SHARE_ID ? 'trends' : ROOT.dataset.start === 'today' ? 'today' : 'log';
+// v98: Life HQ shortcuts open a tab directly, e.g. /health-log/#tab=log. The hash is cleared once read.
+const LINK_TAB = SHARE_ID ? '' : ((/[#&]tab=(today|ahead|sort|money|trends|log)\b/.exec(location.hash) || [])[1] || '');
+if (LINK_TAB) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {} }
 const BASE = ROOT.dataset.base || './';
 const UNDO_MS = 5000;
 // v47: the Life HQ GPT button (top right of Today) is switched off; set to true to bring it back.
@@ -139,7 +142,7 @@ const tabsOn = () => { if (SHARE_ID) return ['trends']; const t = LS.get('tabs',
 const tabOn = (v) => tabsOn().includes(v);
 function applyTabs() { document.querySelectorAll('#tabbar [data-tab]').forEach((b) => { b.hidden = !tabOn(b.dataset.tab); }); }
 // v42: each device can choose the tab it opens on (Settings › Opens on); otherwise the icon's own start tab.
-const openTab = () => { const p = SHARE_ID ? null : LS.get('start', null); return p && tabOn(p) ? p : tabOn(START) ? START : tabsOn()[0]; };
+const openTab = () => { if (LINK_TAB && tabOn(LINK_TAB)) return LINK_TAB; const p = SHARE_ID ? null : LS.get('start', null); return p && tabOn(p) ? p : tabOn(START) ? START : tabsOn()[0]; };
 let view = null, lastMainView = openTab();
 function showView(v) {
   if (v !== 'settings' && !tabOn(v)) v = tabsOn()[0];
