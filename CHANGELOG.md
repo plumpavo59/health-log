@@ -1,7 +1,14 @@
 # Life HQ phone app – changelog
 
-Newest first. The version shows in Settings › About (APP_VERSION in app.js) and in the service worker cache name (sw.js).
+Newest first. The version shows in Life HQ › Settings › Version (APP_VERSION in app.js, also version.json) and in the service worker cache name (sw.js).
 Older releases (v21–v88) are listed in Drive › _LIFE HQ › History › Life HQ history.
+
+## v100 · 30 Nov 2026 (Claude)
+- Settings moved to the shared Life HQ settings page (plumpavo59.github.io/life-hq/settings.html). The cog on each tab opens it; its back arrow returns to the tab.
+- One theme for every Life HQ page: Auto, Paper, Night or E-ink, saved as lhq.theme. A device's old Light/Dark/Match choice carries over (Light → Paper, Dark → Night).
+- Tabs on this device, Opens on, the Health share link, alerts, devices and suggestions are all on that page. Connecting a device happens on the Life HQ home (approval or setup code).
+- Removed from the app: its own settings screen, the setup-code pairing form and Test celebration.
+- New version.json so Life HQ › Settings can check for a newer Dashboard.
 
 ## v99 · 30 Nov 2026 (Claude)
 - The LIFE HQ label at the top of each tab now goes back to the Life HQ home page (plumpavo59.github.io/life-hq/). Share mode is unchanged.

@@ -1,5 +1,5 @@
 # Generates index.html (Life HQ, opens on Today) and today/index.html (older Today icon). Run after editing.
-THEME = """<script>(function(){var t='auto';try{t=JSON.parse(localStorage.getItem('hq.theme')||'"auto"')}catch(e){}var d=t==='dark'||(t==='auto'&&window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';var m=document.querySelector('meta[name=theme-color]');if(m)m.content=d?'#000000':'#ffffff'})()</script>"""
+THEME = """<script>(function(){var p='auto';try{var l=localStorage.getItem('lhq.theme'),o=localStorage.getItem('hq.theme');if(l===null&&o!==null){o=JSON.parse(o);l=JSON.stringify(o==='dark'?'night':o==='light'?'paper':'auto');localStorage.setItem('lhq.theme',l)}p=JSON.parse(l||'"auto"')||'auto'}catch(e){}var k=p==='auto'?(window.matchMedia&&matchMedia('(prefers-color-scheme: dark)').matches?'night':'paper'):p;if(k!=='night'&&k!=='ink')k='paper';var r=document.documentElement;r.dataset.look=k;r.dataset.theme=k==='night'?'dark':'light';var m=document.querySelector('meta[name=theme-color]');if(m)m.content=k==='night'?'#0b0a09':k==='ink'?'#ffffff':'#f2ede3'})()</script>"""
 ICON = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
 TABS = f"""<nav id="tabbar" aria-label="Sections">
 <button type="button" data-tab="today">{ICON}<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M4.6 4.6l1.4 1.4M18 18l1.4 1.4M2.5 12h2M19.5 12h2M4.6 19.4 6 18M18 6l1.4-1.4"/></svg>Today</button>
@@ -35,7 +35,6 @@ def shell(start, base, title):
 <main id="money-view" class="view tv" hidden></main>
 <main id="trends-view" class="view trv" hidden></main>
 <main id="log-view" class="view lv" hidden></main>
-<main id="settings-view" class="view sv" hidden></main>
 {TABS}
 <div id="toast" role="status" aria-live="polite" hidden><span id="toast-text"></span><button id="toast-btn" type="button" hidden>Undo</button></div>
 <div id="reward" class="reward" role="status" aria-live="polite" hidden></div>

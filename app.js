@@ -1,4 +1,5 @@
-/* app.js v97 · Life HQ phone app: Today (dashboard) and Health log in one page.
+/* app.js v100 · Life HQ phone app (the Dashboard). v100: settings live on the shared Life HQ page (/life-hq/settings.html); theme is Life HQ's lhq.theme.
+   Life HQ phone app: Today (dashboard) and Health log in one page.
    Each Home Screen icon opens on its own tab and is paired separately (iPhone keeps
    each icon's storage apart). Talks only to the Ru - Inbox Receiver script. */
 'use strict';
@@ -7,7 +8,7 @@ if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = func
 if (!DocumentFragment.prototype.replaceChildren) DocumentFragment.prototype.replaceChildren = Element.prototype.replaceChildren;
 if (!Object.fromEntries) Object.fromEntries = (it) => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };
 if (!String.prototype.replaceAll) String.prototype.replaceAll = function (a, b) { return this.split(a).join(b); };
-const APP_VERSION = 'v99 · 30 Nov';
+const APP_VERSION = 'v100 · 30 Nov';   // also in version.json and sw.js
 const ROOT = document.documentElement;
 /* v40 share mode: a link ending #share=<receiver id> opens a view-only Health page for one person, who
    unlocks it with their own password (Sharing tab in the health tracker). Nothing can be logged from it. */
@@ -57,17 +58,21 @@ async function spin(btn, work) {
 }
 
 /* ================= theme ================= */
+/* v100: one theme for every Life HQ page, saved as lhq.theme (auto, paper, night, ink) and chosen in Life HQ › Settings.
+   data-theme stays light/dark for this app's styles; data-look picks the palette (Paper, Night, E-ink). */
 const darkQuery = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
-function themePref() { try { return JSON.parse(localStorage.getItem('hq.theme') || '"auto"'); } catch (e) { return 'auto'; } }
+try { if (localStorage.getItem('lhq.theme') === null && localStorage.getItem('hq.theme') !== null) { const o = JSON.parse(localStorage.getItem('hq.theme')); localStorage.setItem('lhq.theme', JSON.stringify(o === 'dark' ? 'night' : o === 'light' ? 'paper' : 'auto')); } } catch (e) {}
+function themePref() { try { return JSON.parse(localStorage.getItem('lhq.theme')) || 'auto'; } catch (e) { return 'auto'; } }
 function applyTheme() {
-  const t = themePref();
-  const dark = t === 'dark' || (t === 'auto' && darkQuery && darkQuery.matches);
-  ROOT.dataset.theme = dark ? 'dark' : 'light';
+  const p = themePref();
+  const look = p === 'auto' ? (darkQuery && darkQuery.matches ? 'night' : 'paper') : (['paper', 'night', 'ink'].includes(p) ? p : 'paper');
+  ROOT.dataset.theme = look === 'night' ? 'dark' : 'light';
+  ROOT.dataset.look = look;
   const meta = document.querySelector('meta[name=theme-color]');
-  if (meta) meta.content = dark ? '#000000' : '#ffffff';
+  if (meta) meta.content = look === 'night' ? '#0b0a09' : look === 'ink' ? '#ffffff' : '#f2ede3';
 }
-function setTheme(t) { try { localStorage.setItem('hq.theme', JSON.stringify(t)); } catch (e) {} applyTheme(); }
 if (darkQuery) { try { darkQuery.addEventListener('change', applyTheme); } catch (e) { darkQuery.addListener(applyTheme); } }
+window.addEventListener('storage', (e) => { if (e.key === 'lhq.theme') applyTheme(); });
 applyTheme();
 
 /* ================= connection ================= */
@@ -124,15 +129,8 @@ function clearSavedCopies() {
 
 function onUnpaired() {
   LS.del('token'); LS.del('device'); clearSavedCopies();
-  toast('This device was unpaired. Pair it again in Settings.');
-  showView(view === 'settings' ? 'settings' : view);
-}
-
-function defaultDeviceName() {
-  const ua = navigator.userAgent;
-  const kind = /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Mac/.test(ua) ? 'Mac' : 'Phone';
-  const standalone = (window.navigator.standalone === true) || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
-  return kind + ' · Life HQ' + (standalone ? '' : ' (browser)');
+  toast('This device was disconnected. Connect it again in Life HQ.');
+  showView(view);
 }
 
 /* ================= views ================= */
@@ -147,15 +145,14 @@ function applyTabs() { document.querySelectorAll('#tabbar [data-tab]').forEach((
 const openTab = () => { if (LINK_TAB && tabOn(LINK_TAB)) return LINK_TAB; const p = SHARE_ID ? null : LS.get('start', null); return p && tabOn(p) ? p : tabOn(START) ? START : tabsOn()[0]; };
 let view = null, lastMainView = openTab();
 function showView(v) {
-  if (v !== 'settings' && !tabOn(v)) v = tabsOn()[0];
+  if (!tabOn(v)) v = tabsOn()[0];
   view = v;
   // Pop-ups belong to their page: close them when moving to another tab.
   if (v !== 'log') S.sheet = null;
   if (v !== 'trends') TR.pop = null;
   document.body.classList.remove('sheet-open');
-  if (v !== 'settings') lastMainView = v;
-  ['today', 'ahead', 'sort', 'money', 'trends', 'log', 'settings'].forEach((name) => { const el = $(name + '-view'); if (el) el.hidden = name !== v; });
-  $('tabbar').hidden = v === 'settings';
+  lastMainView = v;
+  ['today', 'ahead', 'sort', 'money', 'trends', 'log'].forEach((name) => { const el = $(name + '-view'); if (el) el.hidden = name !== v; });
   document.querySelectorAll('#tabbar [data-tab]').forEach((b) => b.setAttribute('aria-current', b.dataset.tab === v ? 'page' : 'false'));
   if (v === 'today') todayEnter();
   else if (v === 'ahead') aheadEnter();
@@ -163,13 +160,21 @@ function showView(v) {
   else if (v === 'money') moneyEnter();
   else if (v === 'log') { logRender(); logMoreRender(); if (Conn.canLog() && Date.now() - (cfg.at || 0) > 60000) logRefreshConfig(); }  // v94: health data loads when Log opens
   else if (v === 'trends') trendsEnter();
-  else settingsRender();
 }
 document.querySelectorAll('#tabbar [data-tab]').forEach((b) => b.addEventListener('click', () => {
   if (view === b.dataset.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
   showView(b.dataset.tab); window.scrollTo(0, 0);
 }));
-function openSettings(mode) { settingsMode = mode || 'settings'; showView('settings'); window.scrollTo(0, 0); }
+/* v100: the cog opens the shared Life HQ settings page; its back arrow returns to this tab. Connecting a device happens on the Life HQ home. */
+function openSettings(mode) {
+  if (mode === 'pair') { location.href = '/life-hq/'; return; }
+  location.href = '/life-hq/settings.html#from=' + encodeURIComponent(location.pathname + '#tab=' + (view || lastMainView));
+}
+/* Coming back from settings (or another tab changing them): pick up the theme and tabs again. */
+function settingsChanged() { applyTheme(); applyTabs(); if (view && !tabOn(view)) showView(openTab()); }
+window.addEventListener('pageshow', (e) => { if (e.persisted) settingsChanged(); });
+window.addEventListener('storage', (e) => { if (e.key === 'hl.tabs' || e.key === 'hl.start') settingsChanged(); });
+if (!SHARE_ID) LS.set('appVersion', APP_VERSION);
 
 /* ================= toast ================= */
 let toastTimer = null;
@@ -201,142 +206,6 @@ function linkified(text) {
 
 const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
 
-/* ================= settings + pairing ================= */
-let settingsMode = 'settings', unpairArmed = false, devices = null, devicesError = '';
-
-function settingsRender() {
-  const el = $('settings-view');
-  if (settingsMode === 'pair') { el.innerHTML = pairMarkup(); return; }
-  const t = themePref();
-  const dev = LS.get('device', null);
-  const state = Conn.paired()
-    ? 'Paired as <b>' + esc(dev && dev.name ? dev.name : 'this device') + '</b>.'
-    : Conn.key() ? 'Health log is using the older shared key. Pair this device to switch on Today and drop the key from it.'
-      : 'Not paired yet.';
-  el.innerHTML =
-    '<header><h1>Settings</h1><button type="button" class="log" data-act="done">Done</button></header>' +
-    '<h2>APPEARANCE</h2><div class="grid3" role="group" aria-label="Appearance">' +
-      [['light', 'Light'], ['dark', 'Dark'], ['auto', 'Match device']].map(([v, l]) =>
-        '<button type="button" class="seg" data-act="theme" data-v="' + v + '" aria-pressed="' + (t === v) + '">' + l + '</button>').join('') + '</div>' +
-    '<h2>TABS ON THIS DEVICE' + sInfo('Hidden tabs don’t load at all, so a slow device (like the e-ink tablet) stays quick. Only this device changes.') + '</h2><div class="chips" role="group" aria-label="Tabs on this device">' + ALL_TABS.map(([k, l]) =>
-      '<button type="button" class="chip" data-act="tab-toggle" data-v="' + k + '" aria-pressed="' + tabOn(k) + '"><b>' + l + '</b></button>').join('') + '</div>' +
-    '<h2>OPENS ON</h2><div class="chips" role="group" aria-label="Tab this device opens on">' + ALL_TABS.filter(([k]) => tabOn(k)).map(([k, l]) =>
-      '<button type="button" class="chip" data-act="start-tab" data-v="' + k + '" aria-pressed="' + (openTab() === k) + '"><b>' + l + '</b></button>').join('') + '</div>' +
-    '<h2>THIS DEVICE</h2><div class="notice">' + state +
-      '<div class="row2" style="margin-top:10px"><button type="button" class="seg" data-act="pair-open">' + (Conn.paired() ? 'Pair again' : 'Pair this device') + '</button>' +
-      (Conn.paired() ? '<button type="button" class="seg" data-act="unpair">' + (unpairArmed ? 'Tap again to unpair' : 'Unpair') + '</button>' : '') + '</div></div>' +
-    (Conn.paired() ? '<details class="s-fold"><summary><h2>PAIRED DEVICES' + (devices ? ' · ' + devices.length : '') + '</h2></summary>' + devicesMarkup() + '</details>' : '') +
-    (Conn.paired() ? '<h2>SHARE THE HEALTH PAGE' + sInfo('A view-only copy of the Health tab for family or health professionals. Give each person the link and their own password from the health tracker’s Sharing tab, where you also choose which sections they see and where they start. Untick Active to stop someone’s access. The tab shows when each person last looked and for how long.') + '</h2>' +
-      '<div class="row2"><button type="button" class="seg" data-act="share-copy">Copy share link</button></div>' : '') +
-    (Conn.paired() ? '<h2>DASHBOARD IDEAS</h2><textarea id="dash-note" class="text-input grow" rows="2" maxlength="2000" placeholder="A change you’d like in this app…" aria-label="Dashboard idea"></textarea>' +
-      '<div class="row2" style="margin-top:8px"><button type="button" class="seg" data-act="dash-note">Send to the backlog</button></div>' : '') +
-    '<h2>LINKS</h2>' + fileLinks([['Health tracker', LINKS.healthSheet], ['Life HQ sheet', LINKS.hqSheet], ['Finances', LINKS.moneySheet], ['Works &amp; Royalties', LINKS.works], ['Inventory', LINKS.inventory], ['Todoist', 'https://app.todoist.com/app/today'], ['Health GPT', LINKS.healthGpt], ['Finances GPT', LINKS.moneyGpt]]) +
-    '<h2>ABOUT</h2><p class="small">Life HQ app ' + esc(APP_VERSION) + '.</p>' +
-    '<div class="row2"><button type="button" class="seg" data-act="update">Check for update</button><button type="button" class="seg" id="test-celebration" data-act="celebrate">Test celebration</button></div>';
-  if (Conn.paired() && devices === null && !devicesError) loadDevices();
-}
-
-/* v54: a small (i) in Settings headings that unfolds its explanation. */
-const sInfo = (text) => '<details class="s-info"><summary aria-label="About this">i</summary><p class="small">' + text + '</p></details>';
-function devicesMarkup() {
-  if (devicesError) return '<p class="small">' + esc(devicesError) + '</p>';
-  if (!devices) return '<p class="small">Loading…</p>';
-  const me = (LS.get('device', null) || {}).id;
-  return devices.map((d) => '<div class="dev"><span>' + esc(d.name) + '<small>' + (d.id === me ? 'This device · ' : '') + 'last used ' + esc(d.lastUsed || '–') + '</small></span>' +
-    (d.id === me ? '' : '<button type="button" class="link-btn" data-act="revoke" data-v="' + esc(d.id) + '">Unpair</button>') + '</div>').join('') +
-    '<p class="small" style="margin-top:8px">Unpair anything you don’t recognise. Pairings are also listed in Life HQ › Device access.</p>';
-}
-
-async function loadDevices() {
-  try {
-    const res = await api({ action: 'devices' });
-    if (res && res.success) { devices = res.devices; const d = LS.get('device', {}) || {}; d.id = res.me; LS.set('device', d); }
-    else devicesError = (res && res.error) || 'Couldn’t load devices.';
-  } catch (e) { devicesError = 'Couldn’t load devices (offline?).'; }
-  if (view === 'settings' && settingsMode === 'settings') settingsRender();
-}
-
-function pairMarkup() {
-  return '<header><h1>Pair this device</h1><button type="button" class="seg" data-act="pair-cancel" style="padding:0 14px">Cancel</button></header>' +
-    '<form id="pair-form" class="stack">' +
-    '<p>On your Mac: open the <b>Ru - Inbox Receiver</b> script, choose <b>pairNewDevice</b> in the function menu and press <b>Run</b>. Copy the line starting <b>HQ1.</b> from the log and paste it here.</p>' +
-    '<p class="small">A code works for 15 minutes, for up to two devices. Each device needs pairing once.</p>' +
-    '<label for="pair-code">Setup code</label>' +
-    '<input id="pair-code" class="text-input code" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="HQ1.…">' +
-    (navigator.clipboard && navigator.clipboard.readText ? '<button type="button" class="seg" data-act="paste">Paste</button>' : '') +
-    '<label for="pair-name">Name for this device</label>' +
-    '<input id="pair-name" class="text-input" type="text" maxlength="40" autocomplete="off" value="' + esc(defaultDeviceName()) + '">' +
-    '<button type="submit" class="log wide" id="pair-btn" style="margin-top:12px">Pair</button></form>';
-}
-
-async function pairSubmit() {
-  const raw = $('pair-code').value.trim();
-  const m = raw.match(/HQ1\.([A-Za-z0-9_-]{10,})\.([A-Za-z0-9-]{10,13})\s*$/i);
-  if (!m) { toast('Paste the whole line that starts HQ1.'); return; }
-  const endpoint = 'https://script.google.com/macros/s/' + m[1] + '/exec';
-  const name = $('pair-name').value.trim() || defaultDeviceName();
-  const btn = $('pair-btn');
-  btn.disabled = true; btn.textContent = 'Pairing…';
-  let res = null;
-  try { res = await rawPost(endpoint, { action: 'pair', code: m[2], name }); } catch (e) { res = null; }
-  if (res && res.success && res.token) {
-    LS.set('endpoint', endpoint); LS.set('token', res.token); LS.set('device', { id: res.id, name: res.name });
-    LS.del('key'); devices = null; devicesError = ''; clearSavedCopies();
-    toast('Paired ✓');
-    T.lastLoad = 0; T.loadedDate = '';
-    showView(lastMainView);
-    logRefreshConfig(); logFlush();
-  } else {
-    btn.disabled = false; btn.textContent = 'Pair';
-    toast(res && res.error ? res.error : res ? 'Not paired. Is the receiver updated and deployed?' : 'Couldn’t reach Google. Check the code and your connection.');
-  }
-}
-
-async function settingsAct(el) {
-  const act = el.dataset.act, v = el.dataset.v;
-  if (act === 'done') { unpairArmed = false; showView(lastMainView); }
-  else if (act === 'theme') { setTheme(v); settingsRender(); }
-  else if (act === 'start-tab') { LS.set('start', v); settingsRender(); toast('This device will open on ' + (ALL_TABS.find(([k]) => k === v) || [, v])[1] + '.'); }
-  else if (act === 'share-copy') {
-    const m = /\/macros\/s\/([\w-]+)\//.exec(Conn.endpoint() || '');
-    if (!m) { toast('Couldn’t work out the link. Pair this device first.'); return; }
-    const link = location.origin + location.pathname.replace(/[^/]*$/, '').replace(/today\/$/, '') + '#share=' + m[1];
-    try { await navigator.clipboard.writeText(link); toast('Share link copied.'); } catch (e) { window.prompt('Copy this link:', link); }
-  }
-  else if (act === 'dash-note') {
-    const box = $('dash-note'), text = box ? box.value.trim() : '';
-    if (!text) { toast('Type the idea first.'); return; }
-    queueInbox((/^dashboard:/i.test(text) ? '' : 'Dashboard: ') + text, 'settings');
-    box.value = ''; autoGrow(box); toast('Sent to the dashboard backlog.');
-  }
-  else if (act === 'tab-toggle') {
-    const on = tabsOn();
-    const next = on.includes(v) ? on.filter((x) => x !== v) : ALL_TABS.map(([k]) => k).filter((k) => on.includes(k) || k === v);
-    if (!next.length) { toast('Keep at least one tab.'); return; }
-    LS.set('tabs', next); applyTabs(); if (!next.includes(lastMainView)) lastMainView = next[0]; settingsRender();
-  }
-  else if (act === 'pair-open') { settingsMode = 'pair'; settingsRender(); }
-  else if (act === 'pair-cancel') { settingsMode = 'settings'; showView(lastMainView); }
-  else if (act === 'paste') { try { $('pair-code').value = (await navigator.clipboard.readText()).trim(); } catch (e) { toast('Couldn’t paste. Long-press the box and choose Paste.'); } }
-  else if (act === 'unpair') {
-    if (!unpairArmed) { unpairArmed = true; settingsRender(); setTimeout(() => { unpairArmed = false; if (view === 'settings' && settingsMode === 'settings') settingsRender(); }, 4000); return; }
-    unpairArmed = false;
-    const me = (LS.get('device', null) || {}).id;
-    try { if (me) await api({ action: 'revoke', id: me }); } catch (e) {}
-    LS.del('token'); LS.del('device'); clearSavedCopies(); devices = null;
-    toast('Unpaired'); settingsRender();
-  } else if (act === 'revoke') {
-    el.disabled = true;
-    try { const res = await api({ action: 'revoke', id: v }); if (!res || !res.success) throw new Error(); devices = devices.filter((d) => d.id !== v); toast('Unpaired'); }
-    catch (e) { toast('Couldn’t unpair that device'); }
-    settingsRender();
-  } else if (act === 'celebrate') { await prepareCompletionAudio(); celebrateCompletion();
-  } else if (act === 'update') {
-    toast('Checking…');
-    try { const reg = await navigator.serviceWorker.getRegistration(); if (reg) await reg.update(); } catch (e) {}
-    setTimeout(() => location.reload(), 900);
-  }
-}
 
 /* ================= LOG view ================= */
 const FALLBACK = {
@@ -906,8 +775,8 @@ function logRender() {
     (Conn.canLog() ? '<button type="button" class="icon-btn' + (S.refreshing ? ' busy' : '') + '" data-act="refresh" aria-label="Refresh"' + (S.refreshing ? ' aria-busy="true"' : '') + '>' + REFRESH_SVG + '</button>' : '') +
     '<button type="button" class="icon-btn" data-act="settings" aria-label="Settings">' + GEAR + '</button></div></div><h1 class="page-title">Log</h1>';
   if (!Conn.canLog()) {
-    app.innerHTML = head('') + '<div class="notice">Pair this device once to start logging. It takes a code from the Ru - Inbox Receiver script on your Mac.' +
-      '<button type="button" class="log wide" data-act="pair">Pair this device</button></div>';
+    app.innerHTML = head('') + '<div class="notice">Connect this device once to start logging.' +
+      '<button type="button" class="log wide" data-act="pair">Connect in Life HQ</button></div>';
     return;
   }
   const now = new Date();
@@ -1613,7 +1482,7 @@ async function logFlush() {
       if (res && res.success) { queue.shift(); setStatus(entry.entryId, 'saved'); saved++; continue; }
       if (res && res.auth === false) { failedMsg = 'Not sent: this device needs pairing again (Settings).'; break; }
       if (res && res.permanent) { queue.shift(); setStatus(entry.entryId, 'failed', res.error); failedMsg = res.error || 'Not saved'; continue; }
-      if (res && res.error === 'Not authorised.') { failedMsg = 'Key not accepted. Pair this device in Settings.'; }
+      if (res && res.error === 'Not authorised.') { failedMsg = 'Key not accepted. Connect this device in Life HQ.'; }
       break;
     }
   } finally { sending = false; saveLocal(); }
@@ -2005,8 +1874,8 @@ function todayMarkup() {
       '<p class="muted" id="date">&nbsp;</p><button id="back-to-today" type="button" hidden>Back to today</button>' +
       '<div class="stale" id="stale"></div>' +
       '</div>' +
-    '<div id="pair-prompt" class="notice pair-prompt" hidden>Pair this device once to see your day here. It takes a code from the Ru - Inbox Receiver script on your Mac.' +
-      '<button type="button" class="log wide" id="pair-today">Pair this device</button></div>' +
+    '<div id="pair-prompt" class="notice pair-prompt" hidden>Connect this device once to see your day here.' +
+      '<button type="button" class="log wide" id="pair-today">Connect in Life HQ</button></div>' +
     '<div id="today-body">' +
     '<div id="message" class="status" role="status" aria-live="polite"></div>' +
     '<div id="extras-status" class="status" role="status" aria-live="polite"></div>' +
@@ -2156,7 +2025,7 @@ function renderUpkeep() {
   if (!valid) {
     el.removeAttribute('href');
     el.textContent = '';
-    status.textContent = !paired ? 'Pair this device in Settings to open Sort.'
+    status.textContent = !paired ? 'Connect this device in Life HQ to open Sort.'
       : UP.loading ? 'Loading Sort…'
       : UP.failed ? 'Couldn’t load Sort. Tap Refresh to try again.'
       : 'Sort hasn’t published a link yet.';
@@ -2542,8 +2411,8 @@ function pageHead(name, title) {
     '<button type="button" class="icon-btn" id="' + name + '-refresh" aria-label="Refresh">' + REFRESH_SVG + '</button>' +
     '<button type="button" class="icon-btn" id="' + name + '-settings" aria-label="Settings">' + GEAR + '</button></div></div>' +
     '<h1 class="page-title">' + title + '</h1>' +
-    '<div id="' + name + '-pair" class="notice pair-prompt" hidden>Pair this device once to see this page. It takes a code from the Ru - Inbox Receiver script on your Mac.' +
-    '<button type="button" class="log wide" id="' + name + '-pair-btn">Pair this device</button></div>';
+    '<div id="' + name + '-pair" class="notice pair-prompt" hidden>Connect this device once to see this page.' +
+    '<button type="button" class="log wide" id="' + name + '-pair-btn">Connect in Life HQ</button></div>';
 }
 function pageEnter(name, title, panelId, after, load, stampKey) {
   const el = $(name + '-view');
@@ -3282,7 +3151,7 @@ function trendsRender() {
   if (SHARE_ID && !Conn.canLog()) { body.innerHTML = shareGateHtml(); return; }
   const T2 = trendsDays();
   if (!T2) {
-    if (!Conn.canLog()) body.innerHTML = '<div class="notice">Pair this device once to see your health trends.<button type="button" class="log wide" data-tr="pair">Pair this device</button></div>';
+    if (!Conn.canLog()) body.innerHTML = '<div class="notice">Connect this device once to see your health trends.<button type="button" class="log wide" data-tr="pair">Connect in Life HQ</button></div>';
     else if (TR.loading) body.innerHTML = '<p class="small tr-center">Loading…</p>';
     else if (SHARE_ID) body.innerHTML = '<div class="notice">Couldn’t load the log' + (SHR.loadError ? ' (' + esc(SHR.loadError) + ')' : '') + '. Try again in a minute.</div>';
     else body.innerHTML = '<div class="notice">This page needs the receiver update (HealthLog v6). Once it’s deployed, this page fills in by itself.</div>';
@@ -4361,11 +4230,9 @@ document.addEventListener('click', (ev) => {
   const el = ev.target.closest('[data-act]');
   if (!el) return;
   if (el.closest('#log-view')) logAct(el);
-  else if (el.closest('#settings-view')) settingsAct(el);
 });
 document.addEventListener('submit', (ev) => {
-  if (ev.target.id === 'pair-form') { ev.preventDefault(); pairSubmit(); }
-  else if (ev.target.id === 'log-inbox-form') { ev.preventDefault(); logInboxSubmit(); }
+  if (ev.target.id === 'log-inbox-form') { ev.preventDefault(); logInboxSubmit(); }
 });
 
 window.addEventListener('online', () => { logFlush(); inboxFlush(); });

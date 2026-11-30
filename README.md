@@ -9,4 +9,4 @@ Tabs: Today · Ahead · Money · Health (symptom calendar vs your usual, flares,
 
 Both talk only to the private **Ru - Inbox Receiver** Apps Script. Each icon is paired once with a
 setup code (run `pairNewDevice` in that script). No personal data is stored in this repository.
-Settings (gear icon) has Light / Dark / Match phone, pairing and the paired-device list.
+Settings (gear icon) opens the shared Life HQ settings page (`/life-hq/settings.html`): theme (Auto, Paper, Night, E-ink, saved as `lhq.theme`), tabs on this device, devices, suggestions and version. Connect a device on the Life HQ home.
