@@ -7,12 +7,14 @@ if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = func
 if (!DocumentFragment.prototype.replaceChildren) DocumentFragment.prototype.replaceChildren = Element.prototype.replaceChildren;
 if (!Object.fromEntries) Object.fromEntries = (it) => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };
 if (!String.prototype.replaceAll) String.prototype.replaceAll = function (a, b) { return this.split(a).join(b); };
-const APP_VERSION = 'v98 · 30 Nov';
+const APP_VERSION = 'v99 · 30 Nov';
 const ROOT = document.documentElement;
 /* v40 share mode: a link ending #share=<receiver id> opens a view-only Health page for one person, who
    unlocks it with their own password (Sharing tab in the health tracker). Nothing can be logged from it. */
 const SHARE_ID = (/[#&]share=([\w-]{20,120})/.exec(location.hash) || [])[1] || '';
 if (SHARE_ID) ROOT.classList.add('share-mode');
+// v99: the LIFE HQ label at the top of each tab goes back to the Life HQ home (not in share mode).
+const EYEBROW = SHARE_ID ? '<span class="eyebrow">LIFE HQ</span>' : '<a class="eyebrow" href="/life-hq/" style="text-decoration:none;color:inherit" title="Life HQ home">LIFE HQ</a>';
 const START = SHARE_ID ? 'trends' : ROOT.dataset.start === 'today' ? 'today' : 'log';
 // v98: Life HQ shortcuts open a tab directly, e.g. /health-log/#tab=log. The hash is cleared once read.
 const LINK_TAB = SHARE_ID ? '' : ((/[#&]tab=(today|ahead|sort|money|trends|log)\b/.exec(location.hash) || [])[1] || '');
@@ -900,7 +902,7 @@ function logRender() {
     ? { sel: ae.id ? '#' + ae.id : ae.dataset.field ? '[data-field="' + ae.dataset.field + '"]' : ae.dataset.sleep ? '[data-sleep="' + ae.dataset.sleep + '"]' : '', a: ae.selectionStart, b: ae.selectionEnd } : null;
   if (!$('log-main')) { $('log-view').innerHTML = '<input id="focus-proxy" class="focus-proxy" type="text" aria-hidden="true" tabindex="-1"><div id="log-main"></div><div id="log-more" class="log-more"></div>'; }
   const app = $('log-main');
-  const head = (actions) => '<div class="top"><span class="eyebrow">LIFE HQ</span><div class="top-actions">' + actions +
+  const head = (actions) => '<div class="top">' + EYEBROW + '<div class="top-actions">' + actions +
     (Conn.canLog() ? '<button type="button" class="icon-btn' + (S.refreshing ? ' busy' : '') + '" data-act="refresh" aria-label="Refresh"' + (S.refreshing ? ' aria-busy="true"' : '') + '>' + REFRESH_SVG + '</button>' : '') +
     '<button type="button" class="icon-btn" data-act="settings" aria-label="Settings">' + GEAR + '</button></div></div><h1 class="page-title">Log</h1>';
   if (!Conn.canLog()) {
@@ -1992,7 +1994,7 @@ const GPT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"
 const REFRESH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>';
 
 function todayMarkup() {
-  return '<div class="top"><span class="eyebrow">LIFE HQ</span><div class="top-actions">' +
+  return '<div class="top">' + EYEBROW + '<div class="top-actions">' +
       '<a class="icon-btn" href="https://app.todoist.com/app/today" target="_blank" rel="noopener" aria-label="Open Todoist">' + TODOIST_SVG + '</a>' +
       (SHOW_GPT_BUTTON ? '<a class="icon-btn" href="' + GPT_URL + '" target="_blank" rel="noopener" aria-label="Open Life HQ GPT">' + GPT_SVG + '</a>' : '') +
       '<button type="button" class="icon-btn" id="refresh" aria-label="Refresh">' + REFRESH_SVG + '</button>' +
@@ -2128,7 +2130,7 @@ function sortEnter() {
   const v = $('sort-view');
   if (!v) return;
   if (!v.dataset.built) {
-    v.innerHTML = '<div class="top"><span class="eyebrow">LIFE HQ</span><div class="top-actions">' +
+    v.innerHTML = '<div class="top">' + EYEBROW + '<div class="top-actions">' +
       '<button type="button" class="icon-btn" id="sort-refresh" aria-label="Refresh Sort summary">' + REFRESH_SVG + '</button>' +
       '</div></div><div class="day-head"><h1>Sort</h1></div>' +
       '<a id="upkeep" class="upkeep" hidden></a>' +
@@ -2535,7 +2537,7 @@ async function panelLoad(fn, panelId, render, loadingText) {
 
 /* ---------- Ahead and Money pages ---------- */
 function pageHead(name, title) {
-  return '<div class="top"><span class="eyebrow">LIFE HQ</span><div class="top-actions">' +
+  return '<div class="top">' + EYEBROW + '<div class="top-actions">' +
     (name === 'ahead' ? '<a class="icon-btn" href="https://app.todoist.com/app/upcoming" target="_blank" rel="noopener" aria-label="Open Todoist">' + TODOIST_SVG + '</a>' : '') +
     '<button type="button" class="icon-btn" id="' + name + '-refresh" aria-label="Refresh">' + REFRESH_SVG + '</button>' +
     '<button type="button" class="icon-btn" id="' + name + '-settings" aria-label="Settings">' + GEAR + '</button></div></div>' +
@@ -3000,7 +3002,7 @@ function trendsEnter() {
   const el = $('trends-view');
   if (!el.dataset.built) {
     el.dataset.built = '1';
-    el.innerHTML = '<div class="top"><span class="eyebrow">LIFE HQ</span><div class="top-actions">' +
+    el.innerHTML = '<div class="top">' + EYEBROW + '<div class="top-actions">' +
       '<button type="button" class="icon-btn" id="trends-refresh" aria-label="Refresh">' + REFRESH_SVG + '</button>' +
       '<button type="button" class="icon-btn" id="trends-settings" aria-label="Settings">' + GEAR + '</button></div></div>' +
       '<h1 class="page-title">' + (SHARE_ID ? 'Ru’s Health and GI Log' : 'Health') + '</h1><div id="trends-body" aria-live="polite"></div>';
