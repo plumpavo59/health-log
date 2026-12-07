@@ -3,6 +3,16 @@
 Newest first. The version shows in Life HQ › Settings › Version (APP_VERSION in app.js, also version.json) and in the service worker cache name (sw.js).
 Older releases (v21–v88) are listed in Drive › _LIFE HQ › History › Life HQ history.
 
+## v103 · 7 Dec 2026 (Claude)
+- Health › a medicine › What it seems to do (Ru: “I'd like to see information about poos as well… how do I differentiate more?”):
+  - New rows: Poos: loose (type 5–7), in percentage points of that day's poos; Poos: average Bristol type; Poos: next day loose.
+  - Each medicine's purpose and known side effects come from Log settings › MEDICATIONS K–L (Helps with / Watch for; receiver HealthLog v103). Those measures come first. Everything else sits under “Other measures · probably not from …” in grey, and a difference there is described as more likely something else (e.g. headache on probiotic days).
+  - Older logs (before 8 Oct) are off by default; the chip still turns them on.
+  - A medicine first logged a week or more after 8 Oct (duloxetine, pregabalin) counts the logged days from 8 Oct as days without, so it's no longer “none yet”. The text says it's a before / after comparison.
+  - Amitriptyline no longer counts the older logs as days without (Ru took it from about June).
+  - “Also different” names another medicine only when it was taken much more on one kind of day than the other (e.g. amitriptyline stopped just before duloxetine started), instead of every medicine taken most days.
+- Log: the current trial now shows Duloxetine + pregabalin (Life HQ › Log settings › TRIALS, from 30 Nov). The amitriptyline taper block had ended on 25 Nov.
+
 ## v102 · 7 Dec 2026 (Claude) · ready for upload
 - Today, cleaner (Ru: “cleaner and simpler and more satisfying”): only Refresh and Settings at the top (no Todoist or GPT icons); a short date (“Mon 7 Dec”) with faint arrows; no “Plan” heading or View switch at the top.
 - Each step has a round tick (as in ChatGPT’s mock-up). Tapping the step opens its details: the task’s description, about how long today’s step is, Not today, and Log time for a project step. No minutes on the list itself, so a 5h30 project never shows as today’s job.

@@ -1,4 +1,4 @@
-/* app.js v102 · Life HQ phone app (the Dashboard).
+/* app.js v103 · Life HQ phone app (the Dashboard).
    Life HQ phone app: Today (dashboard) and Health log in one page.
    Each Home Screen icon opens on its own tab and is paired separately (iPhone keeps
    each icon's storage apart). Talks only to the Ru - Inbox Receiver script. */
@@ -8,7 +8,7 @@ if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = func
 if (!DocumentFragment.prototype.replaceChildren) DocumentFragment.prototype.replaceChildren = Element.prototype.replaceChildren;
 if (!Object.fromEntries) Object.fromEntries = (it) => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };
 if (!String.prototype.replaceAll) String.prototype.replaceAll = function (a, b) { return this.split(a).join(b); };
-const APP_VERSION = 'v102 · 7 Dec';   // also in version.json and sw.js
+const APP_VERSION = 'v103 · 7 Dec';   // also in version.json and sw.js
 const ROOT = document.documentElement;
 /* v40 share mode: a link ending #share=<receiver id> opens a view-only Health page for one person, who
    unlocks it with their own password (Sharing tab in the health tracker). Nothing can be logged from it. */
@@ -4283,7 +4283,10 @@ const MED_NIGHT = /amitriptyline/i, MED_ASNEEDED_PER_DAY = 0;
    Others (supplements) weren't reliably logged before, so only gaps while in use
    count. 8 Nov (Ru): paracetamol and Elvanse were logged in the older records when taken, so their earlier days
    count; probiotic only before ~10 Sep. Older logs = before 8 Oct (imports from the paper / Bearable / old Daily records); a chip turns them off. */
-const MED_NEVER_BEFORE = /^(celecoxib|omeprazole|amitriptyline)$/i, MED_LOGGED_BEFORE = /^(co-codamol|paracetamol|elvanse)$/i, OLD_LOGS_BEFORE = '2026-10-08';
+// v103: amitriptyline removed (Ru took it from about June, so the older logs' days weren't days without it).
+// A medicine first logged a week or more after 8 Oct (when logging became complete) counts the logged days from 8 Oct
+// to its first dose as days without (medNewStart), so new medicines need no entry here.
+const MED_NEVER_BEFORE = /^(celecoxib|omeprazole)$/i, MED_LOGGED_BEFORE = /^(co-codamol|paracetamol|elvanse)$/i, OLD_LOGS_BEFORE = '2026-10-08';
 // Known to be not taken before a date (Ru, 8 Nov: probiotic started around 10 Sep); between that date and the first logged dose is unknown.
 const MED_FREE_BEFORE = { probiotic: '2026-09-10' };
 function upValDay(x, k) {
@@ -4300,11 +4303,18 @@ function medEffect(T2, name) {
   const p = { title: name + ': what it seems to do', stats: [], comps: [] };
   if (taken.length < 3) { p.empty = 'Needs at least 3 days with ' + name + ' logged.'; return p; }
   const first = taken[0], last = taken[taken.length - 1];
-  const priorOk = MED_NEVER_BEFORE.test(name) || MED_LOGGED_BEFORE.test(name);
   const freeBefore = MED_FREE_BEFORE[name.toLowerCase()] || '';
-  const useOld = TR.medOld !== false;
+  const newStart = !MED_NEVER_BEFORE.test(name) && !MED_LOGGED_BEFORE.test(name) && !freeBefore && first >= addDays(OLD_LOGS_BEFORE, 7);
+  const priorOk = MED_NEVER_BEFORE.test(name) || MED_LOGGED_BEFORE.test(name) || newStart;
+  // v103 (Ru, 7 Dec): the older logs are off unless chosen; they muddle more than they help.
+  const useOld = TR.medOld === true && !newStart;
   const hasData = (x) => x.load !== null || (x.d.pt && Object.keys(x.d.pt).length);
   const inUse = list.filter((x) => (priorOk ? true : x.key >= first || (freeBefore && x.key < freeBefore)) && x.key <= addDays(last, 3) && x.key < today && (useOld || x.key >= OLD_LOGS_BEFORE) && hasData(x));
+  // v103 (backlog 18c): what this medicine is meant to help, and its known side effects (Log settings K–L).
+  const role = (cfg.meds || []).find((m) => m.name === name) || {};
+  const expectTags = new Set([].concat(role.helps || [], role.watch || []).map((t) => String(t).toLowerCase()));
+  const hasRole = expectTags.size > 0;
+  const expected = (o) => !hasRole || o.tags.includes('*') || o.tags.some((t) => expectTags.has(t));
   const on = inUse.filter((x) => d.byDay[x.key] > 0), off = inUse.filter((x) => !(d.byDay[x.key] > 0));
   const offOld = off.filter((x) => x.key < OLD_LOGS_BEFORE).length, offBefore = off.filter((x) => x.key < first).length;
   // The day whose symptoms count: the same day, or the next for a night medicine. Sleep = the night after the dose.
@@ -4313,16 +4323,20 @@ function medEffect(T2, name) {
   const G = giData();
   const upTime = (x) => { const t = tgt(x); return t ? clockMin(t.d.up) : null; };
   const OUT = [
-    ...TREND_SYMS.map((sm) => ({ name: sm.name.replace('Mental clarity', 'Clarity'), get: (x) => upValDay(tgt(x), sm.k), worse: 1, unit: '' })),
-    { name: 'Day level (all symptoms)', get: (x) => (tgt(x) ? tgt(x).load : null), worse: 1, unit: '' },
-    { name: 'Stomach pain', get: (x) => (tgt(x) && giNum(symVal(tgt(x).d, 'st')) ? symVal(tgt(x).d, 'st') : null), worse: 1, unit: '' },
-    { name: 'Bloating', get: (x) => (tgt(x) && giNum(symVal(tgt(x).d, 'b')) ? symVal(tgt(x).d, 'b') : null), worse: 1, unit: '' },
-    { name: 'Stress', get: (x) => (tgt(x) && giNum(symVal(tgt(x).d, 'x')) ? symVal(tgt(x).d, 'x') : null), worse: 1, unit: '' },
-    { name: 'Sleep quality that night', get: (x) => { const n = nightAfter(x); return n && typeof n.d.q === 'number' ? n.d.q : null; }, worse: -1, unit: '' },
-    { name: 'Hours asleep that night', get: (x) => { const n = nightAfter(x); return n && typeof n.d.sl === 'number' ? n.d.sl : null; }, worse: -1, unit: 'h' },
-    { name: 'Fell asleep that night', get: (x) => { const n = nightAfter(x); return n ? bedMinutes(n.d.bt) : null; }, worse: 0, unit: 'min' },
-    { name: 'Activity (0–10)', get: (x) => (tgt(x) ? actScore(tgt(x)) : null), worse: 0, unit: '' },
-    { name: 'Bowel: Bristol type', get: (x) => { const g = G && G.by[x.key]; return g && Array.isArray(g.bx) && g.bx.length ? mean1(g.bx) : null; }, worse: 0, unit: '' },
+    ...TREND_SYMS.map((sm) => ({ name: sm.name.replace('Mental clarity', 'Clarity'), get: (x) => upValDay(tgt(x), sm.k), worse: 1, unit: '',
+      tags: ({ p: ['pain'], s: ['stiffness', 'pain'], f: ['fatigue'], g: ['focus', 'clarity', 'fatigue'], h: ['headache', 'pain'], m: ['mood'] })[sm.k] || [] })),
+    { name: 'Day level (all symptoms)', get: (x) => (tgt(x) ? tgt(x).load : null), worse: 1, unit: '', tags: ['*'] },
+    { name: 'Stomach pain', get: (x) => (tgt(x) && giNum(symVal(tgt(x).d, 'st')) ? symVal(tgt(x).d, 'st') : null), worse: 1, unit: '', tags: ['stomach', 'gut'] },
+    { name: 'Bloating', get: (x) => (tgt(x) && giNum(symVal(tgt(x).d, 'b')) ? symVal(tgt(x).d, 'b') : null), worse: 1, unit: '', tags: ['bloating', 'gut', 'stomach'] },
+    { name: 'Stress', get: (x) => (tgt(x) && giNum(symVal(tgt(x).d, 'x')) ? symVal(tgt(x).d, 'x') : null), worse: 1, unit: '', tags: ['mood', 'stress'] },
+    { name: 'Sleep quality that night', get: (x) => { const n = nightAfter(x); return n && typeof n.d.q === 'number' ? n.d.q : null; }, worse: -1, unit: '', tags: ['sleep'] },
+    { name: 'Hours asleep that night', get: (x) => { const n = nightAfter(x); return n && typeof n.d.sl === 'number' ? n.d.sl : null; }, worse: -1, unit: 'h', tags: ['sleep'] },
+    { name: 'Fell asleep that night', get: (x) => { const n = nightAfter(x); return n ? bedMinutes(n.d.bt) : null; }, worse: 0, unit: 'min', tags: ['sleep'] },
+    { name: 'Activity (0–10)', get: (x) => (tgt(x) ? actScore(tgt(x)) : null), worse: 0, unit: '', tags: ['activity', 'fatigue'] },
+    // v103 (Ru, 7 Dec): poos. Loose = the share of that day's bowel movements that were Bristol 5–7.
+    { name: 'Poos: loose (type 5–7)', get: (x) => { const g = G && G.by[x.key]; return g && Array.isArray(g.bx) && g.bx.length ? 100 * g.bx.filter((b) => b >= 5).length / g.bx.length : null; }, worse: 1, unit: '%', tags: ['gut', 'bowel', 'stomach'] },
+    { name: 'Poos: average Bristol type', get: (x) => { const g = G && G.by[x.key]; return g && Array.isArray(g.bx) && g.bx.length ? mean1(g.bx) : null; }, worse: 0, unit: '', tags: ['gut', 'bowel', 'stomach'] },
+    { name: 'Poos: next day loose', get: (x) => { const g = G && G.by[addDays(x.key, 1)]; return g && Array.isArray(g.bx) && g.bx.length ? 100 * g.bx.filter((b) => b >= 5).length / g.bx.length : null; }, worse: 1, unit: '%', tags: ['gut', 'bowel', 'stomach'] },
   ];
   const vals = (arr, f) => arr.map(f).filter((v) => typeof v === 'number' && !isNaN(v));
   // Same-start comparison: getting-up time in 3 bands, differences averaged across bands that have both kinds of day.
@@ -4337,8 +4351,9 @@ function medEffect(T2, name) {
   };
   p.stats.push({ label: 'Days taken', value: String(on.length), sub: 'since ' + shortDate(first) });
   p.stats.push({ label: 'Days without', value: String(off.length), sub: !off.length ? 'none yet' : offBefore ? offBefore + ' before starting' + (offOld ? ', ' + offOld + ' from older logs' : '') : 'while using it' });
-  let h = '<div class="tr-chips tr-lag"><button type="button" class="tr-chip" data-tr="medold" aria-pressed="' + useOld + '">Include older logs (before 8 Oct)</button></div>';
-  if (freeBefore) h += '<p class="small">You started ' + esc(name) + ' around ' + shortDate(freeBefore) + ', so logged days before that count as days without; ' + shortDate(freeBefore) + ' to ' + shortDate(first) + ' is left out (taken but maybe not logged).' + (offOld ? ' ' + offOld + ' of the days without are from the older logs, so treat them as rougher.' : '') + '</p>';
+  let h = newStart ? '' : '<div class="tr-chips tr-lag"><button type="button" class="tr-chip" data-tr="medold" aria-pressed="' + useOld + '">Include older logs (before 8 Oct)</button></div>';
+  if (freeBefore && useOld) h += '<p class="small">You started ' + esc(name) + ' around ' + shortDate(freeBefore) + ', so logged days before that count as days without; ' + shortDate(freeBefore) + ' to ' + shortDate(first) + ' is left out (taken but maybe not logged).' + (offOld ? ' ' + offOld + ' of the days without are from the older logs, so treat them as rougher.' : '') + '</p>';
+  else if (newStart) h += '<p class="small">You started ' + esc(name) + ' on ' + shortDate(first) + '. Your logs are complete from 8 Oct, so the days from then until ' + shortDate(first) + ' count as days without. That makes this mostly a before / after comparison: anything else that changed around ' + shortDate(first) + ' counts too (see below).</p>';
   else if (!priorOk) h += '<p class="small">' + esc(name) + ' wasn’t reliably logged before you started, so only days without it since then count.</p>';
   else if (offBefore) h += '<p class="small">' + (MED_NEVER_BEFORE.test(name) ? 'You hadn’t taken it before ' + shortDate(first) + ', so every earlier logged day counts as a day without.' : 'You logged it in the older records whenever you took it, so earlier days without it count.') + (offOld ? ' ' + offOld + ' of those are from the older logs (paper / Bearable / old daily sheet: fewer check-ins, some symptoms not rated), so treat them as rougher.' : '') + '</p>';
   if (d.supps) h += '<p class="pt-lead">Supplements (B12, D3 and the rest) mostly work over weeks, not day to day, so this table is unlikely to show much; the useful view comes after a month or two of steady use.</p>';
@@ -4352,14 +4367,14 @@ function medEffect(T2, name) {
     const diff = mean1(A) - mean1(B), m = matched(o.get);
     return { o, diff, m, nA: A.length, nB: B.length };
   }).filter(Boolean);
-  const big = (r) => (r.o.unit === 'min' ? 30 : r.o.unit === 'h' ? 0.5 : 0.7);
+  const big = (r) => (r.o.unit === 'min' ? 30 : r.o.unit === 'h' ? 0.5 : r.o.unit === '%' ? 20 : 0.7);
   const fmt = (r, v) => {
     if (v === null || v === undefined) return '–';
-    const a = Math.abs(v), small = r.o.unit === 'min' ? a < 10 : r.o.unit === 'h' ? a < 0.2 : a < 0.3;
+    const a = Math.abs(v), small = r.o.unit === 'min' ? a < 10 : r.o.unit === 'h' ? a < 0.2 : r.o.unit === '%' ? a < 8 : a < 0.3;
     if (small) return '≈';
     const better = r.o.worse === 0 ? null : (v * r.o.worse < 0);
     const arrow = better === null ? (r.o.unit === 'min' ? '' : v > 0 ? '+' : '−') : better ? '▲ ' : '▼ ';
-    return arrow + (r.o.unit === 'min' ? Math.round(a) + ' min' + (better === null ? (v > 0 ? ' later' : ' earlier') : '') : r.o.unit === 'h' ? a.toFixed(1) + ' h' : a.toFixed(1));
+    return arrow + (r.o.unit === 'min' ? Math.round(a) + ' min' + (better === null ? (v > 0 ? ' later' : ' earlier') : '') : r.o.unit === 'h' ? a.toFixed(1) + ' h' : r.o.unit === '%' ? Math.round(a) + ' pts' : a.toFixed(1));
   };
   const comparisonValue = (r, v) => {
     const value = fmt(r, v);
@@ -4368,17 +4383,24 @@ function medEffect(T2, name) {
     }
     return '<span class="pt-value">' + esc(value) + '</span>';
   };
-  const tone = (r, v) => { if (v === null || r.o.worse === 0) return 'same'; const a = Math.abs(v); if (a < (r.o.unit === 'h' ? 0.2 : 0.3)) return 'same'; return v * r.o.worse < 0 ? 'better' : 'worse'; };
-  const pats = [];
+  const tone = (r, v) => { if (v === null || r.o.worse === 0) return 'same'; const a = Math.abs(v); if (a < (r.o.unit === 'h' ? 0.2 : r.o.unit === '%' ? 8 : 0.3)) return 'same'; return v * r.o.worse < 0 ? 'better' : 'worse'; };
+  const pats = [], others = [];
   rows.forEach((r) => {
     const solid = r.nA >= 5 && r.nB >= 5 && Math.abs(r.diff) >= big(r) && (r.m === null || (Math.sign(r.m) === Math.sign(r.diff) && Math.abs(r.m) >= big(r) * 0.6));
-    r.solid = solid;
-    if (solid && r.o.worse !== 0) pats.push(r.o.name.toLowerCase() + ' ' + (r.diff * r.o.worse < 0 ? 'better' : 'worse') + (r.m !== null ? ' (also with a similar getting-up time)' : ''));
+    r.expected = expected(r.o);
+    r.solid = solid && r.expected;
+    const text = r.o.name.replace(/^Poos: /, 'poos ').toLowerCase() + ' ' + (r.diff * r.o.worse < 0 ? 'better' : 'worse');
+    if (solid && r.o.worse !== 0) (r.expected ? pats : others).push(text + (r.expected && r.m !== null ? ' (also with a similar getting-up time)' : ''));
   });
   if (rows.length) {
-    h += '<p class="pt-lead">' + (pats.length ? 'On days with ' + esc(name) + ': <b>' + esc(pats.join('; ')) + '</b>.' : off.length < 3 ? '' : 'Nothing clear yet: no measure differs by enough on enough days.') + '</p>';
-    h += '<table class="pt-table pt-around pt-med"><thead><tr><th></th><th>' + (night ? 'Next day / night' : 'Days taken') + ' vs without</th><th>Same getting-up time</th></tr></thead><tbody>' + rows.map((r) =>
-      '<tr><td>' + esc(r.o.name) + '</td><td class="' + tone(r, r.diff) + (r.solid ? ' pt-emphasis' : '') + '">' + comparisonValue(r, r.diff) + '<small>' + r.nA + ' vs ' + r.nB + ' days</small></td><td class="' + tone(r, r.m) + '">' + comparisonValue(r, r.m) + '</td></tr>').join('') + '</tbody></table>';
+    const roleText = hasRole ? [role.helps && role.helps.length ? 'meant to help ' + role.helps.join(', ') : '', role.watch && role.watch.length ? 'known side effects: ' + role.watch.join(', ') : ''].filter(Boolean).join('; ') : '';
+    h += '<p class="pt-lead">' + (pats.length ? 'On days with ' + esc(name) + ': <b>' + esc(pats.join('; ')) + '</b>.' : off.length < 3 ? '' : 'Nothing clear yet on what it’s for: no measure differs by enough on enough days.') + '</p>';
+    if (others.length) h += '<p class="small">Also different: ' + esc(others.join('; ')) + '. ' + esc(name) + ' isn’t known for ' + (others.length === 1 ? 'that' : 'those') + ', so it’s more likely something else that differed on those days (see below).</p>';
+    if (roleText) h += '<p class="small">' + esc(name) + ': ' + esc(roleText) + ' (Log settings › Helps with / Watch for).</p>';
+    const row = (r) => '<tr class="' + (r.expected ? '' : 'pt-unlikely') + '"><td>' + esc(r.o.name) + '</td><td class="' + tone(r, r.diff) + (r.solid ? ' pt-emphasis' : '') + '">' + comparisonValue(r, r.diff) + '<small>' + r.nA + ' vs ' + r.nB + ' days</small></td><td class="' + tone(r, r.m) + '">' + comparisonValue(r, r.m) + '</td></tr>';
+    const exp = rows.filter((r) => r.expected), unl = rows.filter((r) => !r.expected);
+    h += '<table class="pt-table pt-around pt-med"><thead><tr><th>' + (hasRole ? 'What it’s for' : '') + '</th><th>' + (night ? 'Next day / night' : 'Days taken') + ' vs without</th><th>Same getting-up time</th></tr></thead><tbody>' + exp.map(row).join('') +
+      (unl.length ? '<tr class="pt-sep"><th colspan="3">Other measures · probably not from ' + esc(name) + '</th></tr>' + unl.map(row).join('') : '') + '</tbody></table>';
   }
   // What else was different on those days.
   const also = [];
@@ -4389,6 +4411,12 @@ function medEffect(T2, name) {
   if (sA.length >= 2 && sB.length >= 2 && Math.abs(mean1(sA) - mean1(sB)) >= 0.5) also.push('The night before ' + (night ? 'the next day' : 'those days') + ' was ' + Math.abs(mean1(sA) - mean1(sB)).toFixed(1) + ' h ' + (mean1(sA) > mean1(sB) ? 'longer' : 'shorter') + ' on average.');
   Object.keys(data).filter((k) => k !== name && !data[k].supps).forEach((k) => {
     const both = on.filter((x) => data[k].byDay[x.key] > 0).length, offBoth = off.filter((x) => data[k].byDay[x.key] > 0).length;
+    // v103: another medicine only muddles the comparison when it was taken much more (or less) on one kind of day.
+    if (off.length >= 3) {
+      const rOn = both / on.length, rOff = offBoth / off.length;
+      if (Math.abs(rOn - rOff) >= 0.3) also.push(k + ' was taken on ' + both + ' of the ' + on.length + ' days with ' + name + ' but ' + offBoth + ' of the ' + off.length + ' days without, so differences from ' + k + ' show up here too.');
+      return;
+    }
     if (both >= Math.max(2, on.length * 0.5)) also.push(k + ' was also taken on ' + both + ' of the ' + on.length + ' days' + (off.length ? ' (and ' + offBoth + ' of the ' + off.length + ' days without)' : '') + (both >= on.length * 0.8 ? ', so their effects can’t be told apart here' : '') + '.' + (offOld && !(MED_NEVER_BEFORE.test(k) || MED_LOGGED_BEFORE.test(k) || MED_FREE_BEFORE[k.toLowerCase()]) ? ' (The older logs don’t record ' + k + ', so it may have been taken on some of those days too.)' : ''));
   });
   if (also.length) h += '<h3 class="pt-h">Also different on those days</h3><ul class="pt-list">' + also.map((t) => '<li>' + esc(t) + '</li>').join('') + '</ul>';
@@ -4399,7 +4427,7 @@ function medEffect(T2, name) {
     h += '<h3 class="pt-h">Since starting (' + shortDate(first) + ')</h3><p class="small">Day level ' + avgLoad(after).toFixed(1) + ' while taking it vs ' + avgLoad(before).toFixed(1) + ' in the 4 weeks before (' + (Math.abs(dv) < 0.3 ? 'about the same' : Math.abs(dv).toFixed(1) + ' ' + (dv < 0 ? 'better' : 'worse')) + '; ' + after.length + ' vs ' + before.length + ' days). Other changes in that time count too.</p>';
   }
   p.html = h;
-  p.note = '▲ better, ▼ worse than days without it; + / − = higher / lower where neither is better. "Same getting-up time" compares only days with a similar time out of bed (before 10:30, 10:30–12:30, later), so a late start or a long lie-in doesn’t pass for the medicine. A pattern is only named from 5+ days each way with a clear difference that also holds with a similar getting-up time. Logged doses only: an unlogged dose counts as a day without. Patterns, not proof; check changes with your doctor or pharmacist.';
+  p.note = '▲ better, ▼ worse than days without it; + / − = higher / lower where neither is better; pts = percentage points of poos that were loose. Grey rows are measures this medicine isn’t known to change (Log settings › Helps with / Watch for). "Same getting-up time" compares only days with a similar time out of bed (before 10:30, 10:30–12:30, later), so a late start or a long lie-in doesn’t pass for the medicine. A pattern is only named from 5+ days each way with a clear difference that also holds with a similar getting-up time. Logged doses only: an unlogged dose counts as a day without. Patterns, not proof; check changes with your doctor or pharmacist.';
   return p;
 }
 /* Sleep: averages, then the next day's score after early vs late, long vs short, good vs poor nights. */
@@ -4467,7 +4495,7 @@ function trendsClick(ev) {
   else if (act === 'night') { TR.night = TR.night === v ? null : v; trendsRender(); }
   else if (act === 'actlag') { TR.actLag = Number(v); trendsRender(); }
   else if (act === 'actgroup') { TR.actGroup = v; trendsRender(); }
-  else if (act === 'medold') { TR.medOld = TR.medOld === false; trendsRender(); }
+  else if (act === 'medold') { TR.medOld = TR.medOld !== true; trendsRender(); }
   else if (act === 'sec') { TR.sec = v; TR.pop = null; LS.set('trends.sec', v); trendsRender(); const tabs = document.querySelector('.tr-tabs'); if (tabs && tabs.getBoundingClientRect().top < 0) tabs.scrollIntoView(); }
   else if (act === 'pat-close') closePatterns();
   else if (act === 'pair') openSettings('pair');

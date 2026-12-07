@@ -1,4 +1,4 @@
-/* Life HQ phone app (Dashboard) · app.css v102: shared styles. Light and dark use the same variables; data-look applies Life HQ's Paper, Night and E-ink palettes. */
+/* Life HQ phone app (Dashboard) · app.css v103: shared styles. Light and dark use the same variables; data-look applies Life HQ's Paper, Night and E-ink palettes. */
 :root{
   --bg:#fff;--card:#fff;--ink:#202020;--on-ink:#fff;--text2:#3a3a3a;--muted:#575757;--muted2:#6e6e6e;--faint:#8a8a8a;
   --line:#b9b9b9;--line2:#d4d4d4;--line3:#e2e2e2;--soft:#f2f2f0;--hover:#eeeeec;--bad:#9b1c1c;--track:#c8c8c8;
@@ -679,6 +679,8 @@ html.share-mode .eyebrow{visibility:hidden}
 .pt-table td:first-child{white-space:normal}
 .pt-table tr.worse td:last-child{color:#c8463f}.pt-table tr.better td:last-child{color:#2f8a4c}.pt-table tr.same td:last-child{color:var(--muted2)}
 .pt-table tr.pt-emphasis td{font-weight:650}
+.pt-table tr.pt-unlikely td{opacity:.55}.pt-table tr.pt-unlikely td.pt-emphasis{font-weight:inherit}
+.pt-table tr.pt-sep th{text-align:left;padding-top:14px;font-size:11px}
 .pt-table td{font-variant-numeric:tabular-nums}
 .pt-value{white-space:nowrap}
 .pt-activity th,.pt-activity td:last-child{white-space:normal}
