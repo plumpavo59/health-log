@@ -3,6 +3,16 @@
 Newest first. The version shows in Life HQ › Settings › Version (APP_VERSION in app.js, also version.json) and in the service worker cache name (sw.js).
 Older releases (v21–v88) are listed in Drive › _LIFE HQ › History › Life HQ history.
 
+## v102 · 7 Dec 2026 (Claude) · ready for upload
+- Today, cleaner (Ru: “cleaner and simpler and more satisfying”): only Refresh and Settings at the top (no Todoist or GPT icons); a short date (“Mon 7 Dec”) with faint arrows; no “Plan” heading or View switch at the top.
+- Each step has a round tick (as in ChatGPT’s mock-up). Tapping the step opens its details: the task’s description, about how long today’s step is, Not today, and Log time for a project step. No minutes on the list itself, so a 5h30 project never shows as today’s job.
+- Blocks show the plan’s title and a one-line subtitle (“This afternoon · Work and a little admin”). Calendar events sit between the blocks by time (e.g. 7pm Conversation with Mara after “Before 7pm”); past ones fade. Focus shows one step, “Then: …” and the next event.
+- “If there’s time” and a small “Done today · n” fold (with Undo, or Bring back for steps moved off today). The plan’s optional items stay optional even past their deadline. The separate Deadlines list is gone (the plan or the fallback carries them).
+- Footer: Tomorrow · All tasks · Focus view / Blocks view. All tasks opens below in place of the Todoist link.
+- Voice changes to the day come from the phone or Mac: the new “Life HQ: rearrange” shortcut (receiver v102) has Claude rewrite the day’s plan; Today picks it up within five minutes, or straight away with Refresh. The old Siri inbox shortcut still just files a note.
+- Without a plan, Today shows up to five P1–P3 tasks (deadlines first), no durations. With a plan, heads-up bullets are hidden (the plan carries the context); Ru’s own lines still show, without a box.
+- Log › Food: the camera opens straight away; a picture button beside it opens the photo library (job 24). Log › Bowel: a Constipated button (25 Nov note), saved at the start of the note.
+
 ## v101 · 7 Dec 2026 (ChatGPT) · ready for upload
 - Today opens in Blocks. View opens Focus for the next step, with optional work under If there’s time and a quiet Done today when used. Reuses the existing calendar, day notes and Todoist.
 - The existing Claude daily-plan task can publish a dated structured plan in Dashboard Plans column B. An ordinary task can be completed in Todoist, and a project step can log minutes or finish independently. Step state, deferrals and view preference are per device. Missing plans fall back to current tasks.

@@ -1,4 +1,4 @@
-/* Life HQ phone app (Dashboard) · app.css v101: shared styles. Light and dark use the same variables; data-look applies Life HQ's Paper, Night and E-ink palettes. */
+/* Life HQ phone app (Dashboard) · app.css v102: shared styles. Light and dark use the same variables; data-look applies Life HQ's Paper, Night and E-ink palettes. */
 :root{
   --bg:#fff;--card:#fff;--ink:#202020;--on-ink:#fff;--text2:#3a3a3a;--muted:#575757;--muted2:#6e6e6e;--faint:#8a8a8a;
   --line:#b9b9b9;--line2:#d4d4d4;--line3:#e2e2e2;--soft:#f2f2f0;--hover:#eeeeec;--bad:#9b1c1c;--track:#c8c8c8;
@@ -829,35 +829,69 @@ html.share-mode .eyebrow{visibility:hidden}
 .due-act{flex:none;font-weight:600;font-size:.9rem;padding:6px 14px;border-radius:999px;border:1.5px solid var(--ink)}
 .due-row:active .due-act{background:var(--ink);color:var(--on-ink)}
 
-/* v101 · Today plan, using the dashboard's existing paper and e-ink tokens. */
-.plan-toolbar { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:8px; }
-.plan-toolbar .task-tier { margin:0; }
-.plan-views { text-align:right; }
-.plan-views summary, .plan-fold summary { cursor:pointer; color:var(--muted); }
-.plan-views summary { display:inline-block; padding:5px 0 5px 8px; font-size:.82rem; }
-.plan-views summary::after { content:' ▾'; }
-.plan-views[open] summary::after { content:' ▴'; }
-.plan-views .link-btn { margin-left:6px; min-height:32px; }
-.plan-views button[aria-pressed=true] { background:var(--soft); color:var(--ink); }
-.plan-block { border:1px solid var(--line2); border-radius:10px; padding:10px 14px; margin:0 0 10px; background:var(--card); }
-.plan-block .task-tier { margin:0 0 4px; }
-.plan-action { padding:8px 0; overflow-wrap:anywhere; }
-.plan-action + .plan-action { border-top:1px solid var(--line3); }
-.plan-action.done { opacity:.6; }
-.plan-name { font-weight:600; }
-.plan-controls { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; margin-top:4px; }
-.plan-controls .link-btn { min-height:32px; }
-.plan-progress { font-size:.82rem; }
-.plan-progress summary { color:var(--muted); cursor:pointer; padding:6px 0; }
-.plan-progress form { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
-.plan-progress input { width:86px; padding:6px; border:1px solid var(--line2); background:var(--bg); color:var(--ink); }
-.plan-fold { border-top:1px solid var(--line3); }
-.plan-fold summary { padding:9px 0; font-size:.9rem; }
-.plan-fold[open] { padding-bottom:8px; }
-.plan-restored { display:flex; justify-content:space-between; align-items:center; gap:10px; }
-.plan-deadlines { margin:12px 0; }
-.plan-footer { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:12px 0 18px; font-size:.85rem; }
-.plan-footer a { color:var(--muted); }
+/* v102 · Today plan. Same colours as before; Runtime-style soft cards (16px, faint edge), round ticks, things rising
+   gently into place. Accent: green in light looks, warm amber in dark ones (Brief 00), plain ink on E-ink. */
+:root{--accent:#3d7a4f;--accent-soft:color-mix(in srgb,var(--accent) 14%,transparent)}
+:root[data-theme=dark],:root[data-look=night]{--accent:#f5ad42}
+:root[data-look=ink]{--accent:#000;--accent-soft:#eee}
+.tv .day-head{padding:0 0 4px}
+.tv .day-navigation{gap:4px}
+.tv .day-navigation button{font-size:1.25rem;color:var(--faint);opacity:.55;width:40px}
+.tv .day-navigation button:active{opacity:1}
+.tv .day-name{min-width:9em}
+.tv .day-name h1{font-size:1.7rem;letter-spacing:-.01em;line-height:1.15}
+.tv .day-name #date{margin:1px 0 0;font-size:.88rem;color:var(--muted)}
+.tv .notes-panel{border:0;padding:4px 2px 0;margin:6px 0 2px;color:var(--text2);font-size:.95rem;line-height:1.5}
+.tv .task-list{margin-top:14px}
+@keyframes plan-rise{from{opacity:0;transform:translateY(6px)}to{opacity:1;transform:none}}
+.plan-block{border:1px solid var(--line3);border-radius:16px;padding:12px 14px 6px;margin:0 0 12px;background:var(--card);animation:plan-rise .5s cubic-bezier(.16,1,.3,1) both}
+.plan-block + .plan-block{animation-delay:.05s}
+.plan-block-head{margin:0 0 2px}
+.plan-block-title{margin:0;font-size:1rem;font-weight:650}
+.plan-block-note{font-size:.84rem;color:var(--muted);margin-top:1px}
+.plan-action{display:flex;align-items:flex-start;gap:12px;padding:9px 0;overflow-wrap:anywhere}
+.plan-action + .plan-action{border-top:1px solid var(--line3)}
+.plan-check{flex:none;width:26px;height:26px;margin-top:1px;border-radius:50%;border:1.6px solid var(--muted2);background:transparent;padding:0;position:relative;transition:background .25s,border-color .25s,transform .15s}
+.plan-check:active{transform:scale(.9)}
+.plan-check::after{content:'';position:absolute;left:8px;top:4px;width:6px;height:11px;border:solid var(--on-ink);border-width:0 2px 2px 0;transform:rotate(45deg) scale(.4);opacity:0;transition:opacity .2s,transform .25s cubic-bezier(.16,1,.3,1)}
+.plan-action.done .plan-check{background:var(--accent);border-color:var(--accent)}
+.plan-action.done .plan-check::after{opacity:1;transform:rotate(45deg) scale(1)}
+:root[data-theme=dark] .plan-action.done .plan-check::after,:root[data-look=night] .plan-action.done .plan-check::after{border-color:#1a1206}
+.plan-action.done .plan-name{color:var(--muted);text-decoration:line-through;text-decoration-color:var(--line)}
+.plan-action.done{transition:opacity .4s}
+.plan-body{flex:1;min-width:0}
+.plan-name{display:block;width:100%;text-align:left;border:0;background:transparent;padding:2px 0;font-size:1.02rem;font-weight:500;color:var(--ink);line-height:1.35;min-height:28px}
+.plan-note{font-size:.84rem;color:var(--muted);margin-top:1px}
+.plan-more{margin-top:6px;font-size:.86rem;color:var(--text2)}
+.plan-facts{color:var(--muted)}
+.plan-desc{margin-top:4px;white-space:pre-wrap;line-height:1.45}
+.plan-controls{display:flex;align-items:baseline;flex-wrap:wrap;gap:2px 14px;margin-top:4px}
+.plan-controls .link-btn{min-height:34px;padding:0;text-decoration:none;color:var(--muted)}
+.plan-progress{font-size:.86rem}
+.plan-progress summary{color:var(--muted);cursor:pointer;padding:8px 0;list-style:none}
+.plan-progress summary::-webkit-details-marker{display:none}
+.plan-progress form{display:flex;align-items:center;gap:8px}
+.plan-progress input{width:90px;padding:7px 8px;font:inherit;font-size:16px;border:1px solid var(--line2);border-radius:10px;background:var(--bg);color:var(--ink)}
+.plan-event{display:flex;align-items:baseline;gap:12px;padding:6px 4px 14px 2px;animation:plan-rise .5s cubic-bezier(.16,1,.3,1) both}
+.plan-event-time{flex:none;min-width:52px;font-size:.88rem;font-weight:650;color:var(--accent);font-variant-numeric:tabular-nums}
+.plan-event-title{font-weight:500}
+.plan-event.past{animation:none;opacity:.45}
+.plan-then{margin:-2px 2px 14px;font-size:.88rem;color:var(--muted)}
+.plan-fold{border-top:1px solid var(--line3);margin-top:4px}
+.plan-fold summary{cursor:pointer;color:var(--muted);padding:11px 2px;font-size:.92rem;list-style:none}
+.plan-fold summary::-webkit-details-marker{display:none}
+.plan-fold summary::after{content:'›';display:inline-block;margin-left:6px;transition:transform .2s}
+.plan-fold[open] summary::after{transform:rotate(90deg)}
+.plan-fold[open]{padding-bottom:6px}
+.plan-fold > .plan-action{padding-left:2px}
+.plan-fold-small summary{font-size:.84rem;color:var(--faint)}
+.plan-restored{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:.9rem;color:var(--muted);padding:2px 2px}
+.plan-restored.done{text-decoration:line-through;text-decoration-color:var(--line)}
+.plan-restored .link-btn{text-decoration:none}
+.plan-footer{display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:4px 18px;margin:14px 0 10px;font-size:.85rem}
+.plan-footer .link-btn{text-decoration:none;color:var(--muted)}
+.all-tasks{margin:0 0 18px;animation:plan-rise .4s cubic-bezier(.16,1,.3,1) both}
+@media (prefers-reduced-motion:reduce){.plan-block,.plan-event,.all-tasks{animation:none}}
 .sleep-prompt { display:flex; align-items:center; gap:8px; }
 .sleep-prompt .due-row { flex:1; min-width:0; }
 .sleep-prompt > .link-btn { flex:none; }

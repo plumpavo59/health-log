@@ -1,4 +1,4 @@
-/* app.js v101 · Life HQ phone app (the Dashboard).
+/* app.js v102 · Life HQ phone app (the Dashboard).
    Life HQ phone app: Today (dashboard) and Health log in one page.
    Each Home Screen icon opens on its own tab and is paired separately (iPhone keeps
    each icon's storage apart). Talks only to the Ru - Inbox Receiver script. */
@@ -8,7 +8,7 @@ if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = func
 if (!DocumentFragment.prototype.replaceChildren) DocumentFragment.prototype.replaceChildren = Element.prototype.replaceChildren;
 if (!Object.fromEntries) Object.fromEntries = (it) => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };
 if (!String.prototype.replaceAll) String.prototype.replaceAll = function (a, b) { return this.split(a).join(b); };
-const APP_VERSION = 'v101 · 7 Dec';   // also in version.json and sw.js
+const APP_VERSION = 'v102 · 7 Dec';   // also in version.json and sw.js
 const ROOT = document.documentElement;
 /* v40 share mode: a link ending #share=<receiver id> opens a view-only Health page for one person, who
    unlocks it with their own password (Sharing tab in the health tracker). Nothing can be logged from it. */
@@ -97,17 +97,17 @@ async function rawPost(endpoint, body, ms) {
   } finally { clearTimeout(timer); }
 }
 
-async function api(body) {
+async function api(body, ms) {
   if (SHARE_ID) {
     const pw = LS.get('sharepw', '');
     if (!pw) throw new Error('No password');
-    const res = await rawPost(Conn.endpoint(), Object.assign({}, body, { share: pw }));
+    const res = await rawPost(Conn.endpoint(), Object.assign({}, body, { share: pw }), ms);
     if (res && res.auth === false) { LS.del('sharepw'); SHR.error = res.error || 'That password didn’t work.'; if (view === 'trends') trendsRender(); }
     return res;
   }
   const endpoint = Conn.endpoint(), token = Conn.token(), key = Conn.key();
   if (!endpoint || !(token || key)) throw new Error('Not paired');
-  const res = await rawPost(endpoint, Object.assign(token ? { token } : { key }, body));
+  const res = await rawPost(endpoint, Object.assign(token ? { token } : { key }, body), ms);
   if (res && res.auth === false && token) onUnpaired();
   return res;
 }
@@ -1222,7 +1222,9 @@ function sheetView() {
     body = barcodeView() + (S.foodPhoto ? '<div class="photo-prev"><img src="' + S.foodPhoto + '" alt="Meal photo"><button type="button" class="icon-btn photo-x" data-act="photo-clear" aria-label="Remove photo">' + X_SVG + '</button></div>' : '') +
       '<div class="food-row"><input type="text" id="food-input" data-field="food" value="' + esc(S.food) + '" placeholder="' + (S.foodPhoto ? 'Add a description (optional)' : 'What did you eat?') + '" aria-label="What did you eat" autocomplete="off" enterkeyhint="send">' +
       // v80: one photo button; without "capture" the phone offers Take Photo or Photo Library (v72's library input).
-      '<label class="seg cam-btn" aria-label="Add a photo of the meal">' + CAM_SVG + '<input type="file" id="food-photo-lib" accept="image/*"></label>' +
+      // v102 (job 24): the camera opens straight away; the small picture button beside it opens the photo library.
+      '<label class="seg cam-btn" aria-label="Take a photo of the meal">' + CAM_SVG + '<input type="file" id="food-photo" accept="image/*" capture="environment"></label>' +
+      '<label class="seg cam-btn" aria-label="Choose a meal photo from the library">' + IMG_SVG + '<input type="file" id="food-photo-lib" accept="image/*"></label>' +
       // v82: barcode scanner (live camera, nothing saved)
       '<button type="button" class="seg cam-btn" data-act="barcode-scan" aria-label="Scan a barcode">' + BARCODE_SVG + '</button></div>' +
       (S.photoBusy ? '<p class="small">Preparing the photo…</p>' : '') +
@@ -1274,7 +1276,7 @@ function closeSheet() {
   if (BC.scanner || BC.busy) barcodeScanClose();
   if (S.barcode && S.barcode.base && S.food.trim() === S.barcode.base) S.food = '';  // v83: a scanned product doesn't linger
   S.bcAmt = null; S.bcGrams = '';
-  S.foodPhoto = null; S.barcode = null; S.meds = []; S.doses = {}; S.suppOn = false; S.supps = []; S.bristol = null; S.size = null; S.urgent = false; S.bpain = '';
+  S.foodPhoto = null; S.barcode = null; S.meds = []; S.doses = {}; S.suppOn = false; S.supps = []; S.bristol = null; S.size = null; S.urgent = false; S.constip = false; S.bpain = '';
   S.actType = null; S.actMin = null; S.actEffort = null; S.actMinText = ''; S.moment = [];
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   logRender();
@@ -1363,6 +1365,8 @@ function bowelBody() {
     (S.bristol ? '<div class="grid-size" role="group" aria-label="Size">' + ['Small', 'Medium', 'Large'].map((z) =>
       '<button type="button" class="seg" data-act="size" data-v="' + z + '" aria-pressed="' + (S.size === z) + '">' + z + '</button>').join('') +
       '<button type="button" class="seg" data-act="urgent" aria-pressed="' + S.urgent + '">Urgent</button></div>' +
+      // v102 (25 Nov note): constipated, saved at the start of the note.
+      '<div class="grid-size grid-pain" role="group" aria-label="Constipated"><button type="button" class="seg" data-act="constip" aria-pressed="' + Boolean(S.constip) + '">Constipated</button></div>' +
       // v62: how painful it was (tap again to clear).
       '<div class="grid-size grid-pain" role="group" aria-label="Painful">' + [['a bit', 'A bit painful'], ['very', 'Very painful']].map(([k, l]) =>
         '<button type="button" class="seg" data-act="bpain" data-v="' + k + '" aria-pressed="' + (S.bpain === k) + '">' + l + '</button>').join('') + '</div>' +
@@ -1615,6 +1619,7 @@ function logAct(el) {
   else if (act === 'bristol') { S.bristol = S.bristol === Number(v) ? null : Number(v); logRender(); }
   else if (act === 'size') { S.size = S.size === v ? null : v; logRender(); }
   else if (act === 'urgent') { S.urgent = !S.urgent; logRender(); }
+  else if (act === 'constip') { S.constip = !S.constip; logRender(); }
   else if (act === 'bpain') { S.bpain = S.bpain === v ? '' : v; logRender(); }
   else if (act === 'med') {
     if (S.meds.includes(v)) { S.meds = S.meds.filter((x) => x !== v); delete S.doses[v]; }
@@ -1716,9 +1721,10 @@ function logAct(el) {
   }
   else if (act === 'bowel') {
     if (!S.bristol) return;
-    const label = 'Bristol ' + S.bristol + (S.size ? ' · ' + S.size.toLowerCase() : '') + (S.urgent ? ' · urgent' : '') + (S.bpain ? ' · ' + S.bpain + ' painful' : '');
-    commit('bowel', { bristol: S.bristol, size: S.size || '', urgent: S.urgent, pain: S.bpain, note: S.bowelNote.trim() }, label);
-    S.bristol = null; S.size = null; S.urgent = false; S.bpain = ''; S.bowelNote = ''; closeSheet();
+    const label = 'Bristol ' + S.bristol + (S.size ? ' · ' + S.size.toLowerCase() : '') + (S.urgent ? ' · urgent' : '') + (S.constip ? ' · constipated' : '') + (S.bpain ? ' · ' + S.bpain + ' painful' : '');
+    const note = [S.constip ? 'Constipated' : '', S.bowelNote.trim()].filter(Boolean).join('. ');
+    commit('bowel', { bristol: S.bristol, size: S.size || '', urgent: S.urgent, pain: S.bpain, note }, label);
+    S.bristol = null; S.size = null; S.urgent = false; S.constip = false; S.bpain = ''; S.bowelNote = ''; closeSheet();
   }
   else if (act === 'meds') {
     const sup = S.suppOn ? S.supps.slice() : [];
@@ -1895,16 +1901,19 @@ const TODOIST_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="
 const GPT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" fill-rule="evenodd"><path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"/></svg>';
 const REFRESH_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 5.7"/><path d="M20 4v7h-7"/></svg>';
 
+/* v102: Today is the day's plan. Header = Today + a short date ("Mon 7 Dec") with faint arrows; only Refresh
+   and Settings at the top. The plan's blocks, with calendar events slotted between them, then "If there's time"
+   and a small "Done today" fold. Footer: Tomorrow · All tasks · Focus/Blocks. Voice changes to the day come from
+   the phone's "Life HQ: rearrange" shortcut (receiver Api.gs v102), not from this page. */
 function todayMarkup() {
   return '<div class="top">' + EYEBROW + '<div class="top-actions">' +
-      '<a class="icon-btn" href="https://app.todoist.com/app/today" target="_blank" rel="noopener" aria-label="Open Todoist">' + TODOIST_SVG + '</a>' +
-      (SHOW_GPT_BUTTON ? '<a class="icon-btn" href="' + GPT_URL + '" target="_blank" rel="noopener" aria-label="Open Life HQ GPT">' + GPT_SVG + '</a>' : '') +
       '<button type="button" class="icon-btn" id="refresh" aria-label="Refresh">' + REFRESH_SVG + '</button>' +
       '<button type="button" class="icon-btn" id="today-settings" aria-label="Settings">' + GEAR + '</button></div></div>' +
     '<div class="day-head"><div class="day-navigation">' +
-      '<button id="previous-day" type="button" aria-label="Previous day" disabled>‹</button><h1 id="day-title">Today</h1>' +
+      '<button id="previous-day" type="button" aria-label="Previous day" disabled>‹</button>' +
+      '<div class="day-name"><h1 id="day-title">Today</h1><p id="date">&nbsp;</p></div>' +
       '<button id="next-day" type="button" aria-label="Next day" disabled>›</button></div>' +
-      '<p class="muted" id="date">&nbsp;</p><button id="back-to-today" type="button" hidden>Back to today</button>' +
+      '<button id="back-to-today" type="button" hidden>Back to today</button>' +
       '<div class="stale" id="stale"></div>' +
       '</div>' +
     '<div id="pair-prompt" class="notice pair-prompt" hidden>Connect this device once to see your day here.' +
@@ -1915,8 +1924,11 @@ function todayMarkup() {
     '<section id="day-notes" class="notes-panel" aria-label="Day notes" hidden></section>' +
     '<section id="today-tasks" class="task-list" aria-label="Daily plan"><div id="focus"></div></section>' +
     '<section id="day-calendar" aria-label="Calendar" hidden></section>' +
-    '<nav class="plan-footer" aria-label="More planning"><button id="plan-tomorrow" type="button" class="link-btn" hidden>Tomorrow</button>' +
-    '<a href="https://app.todoist.com/app/today" target="_blank" rel="noopener">All tasks in Todoist</a></nav>' +
+    '<nav class="plan-footer" aria-label="More">' +
+      '<button id="plan-tomorrow" type="button" class="link-btn" hidden>Tomorrow</button>' +
+      '<button id="all-tasks-toggle" type="button" class="link-btn" aria-expanded="false" aria-controls="all-tasks">All tasks</button>' +
+      '<button id="plan-view" type="button" class="link-btn">Focus view</button></nav>' +
+    '<div id="all-tasks" class="all-tasks" hidden></div>' +
     '</div>';
 }
 
@@ -1930,6 +1942,12 @@ function buildToday() {
   $('next-day').onclick = () => browseDay(1);
   $('plan-tomorrow').onclick = () => browseDay(1);
   $('back-to-today').onclick = () => { T.choice = 'today'; T.manual = false; loadDay(true); };
+  $('plan-view').onclick = () => { LS.set('todayPlanView', planLayout() === 'focus' ? 'blocks' : 'focus'); renderTasks(); };
+  $('all-tasks-toggle').onclick = () => {
+    const list = $('all-tasks'), open = list.hidden;
+    list.hidden = !open; $('all-tasks-toggle').setAttribute('aria-expanded', String(open));
+    if (open) renderAllTasks();
+  };
 }
 
 function todayEnter() {
@@ -1937,7 +1955,7 @@ function todayEnter() {
   const paired = Conn.paired();
   $('pair-prompt').hidden = paired;
   $('today-body').hidden = !paired;
-  if (!paired) { $('date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); return; }
+  if (!paired) { $('date').textContent = dayLabel(new Date()); return; }
   if (!T.loading && (!T.loadedDate || Date.now() - T.lastLoad > 120000)) loadDay(false);
   inboxFlush();
 }
@@ -2102,7 +2120,7 @@ async function loadDay(clear) {
 function renderDay(res) {
   const [y, m, d] = res.date.split('-').map(Number);
   const date = new Date(y, m - 1, d);
-  $('date').textContent = date.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  $('date').textContent = dayLabel(date);
   T.loadedDate = res.date;
   T.rolloverMinutes = Number.isFinite(res.rolloverMinutes) ? res.rolloverMinutes : 40;
   const working = res.workingDay || res.date;
@@ -2116,34 +2134,22 @@ function renderDay(res) {
   T.tasksError = res.tasksError || '';
   const parsed = readDayPlan(res.notes, res.date);
   T.plan = parsed.plan;
+  T.calendar = Array.isArray(res.calendar) ? res.calendar : [];
+  renderDayCalendar(T.calendar, res.calendarError || '');
   renderTasks();
   $('day-notes').textContent = parsed.plain;
   $('day-notes').hidden = !parsed.plain || Boolean(res.notesError);
   $('extras-status').textContent = res.notesError || '';
   $('plan-tomorrow').hidden = T.manual || res.date !== working;
-  renderDayCalendar(res.calendar || [], res.calendarError || '');
 }
+function dayLabel(date) { return date.toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' }); }
 
+/* v102: calendar events are drawn inside the plan (between blocks, see planEvents); this panel only shows a problem. */
 function renderDayCalendar(entries, error) {
   const panel = $('day-calendar');
   panel.replaceChildren();
-  const items = entries.map((event, index) => {
-    const time = String(event.time || '');
-    const match = time.match(/(\d{1,2}):(\d{2})/);
-    const start = /^All day\b/i.test(time) ? -1 : /^Continues\b/i.test(time) ? 0 : match ? Number(match[1]) * 60 + Number(match[2]) : Infinity;
-    return Object.assign({}, event, { start, index });
-  });
-  items.sort((a, b) => a.start - b.start || a.index - b.index);
-  panel.hidden = !items.length && !error;
+  panel.hidden = !error;
   if (error) { const w = document.createElement('p'); w.className = 'status'; w.textContent = error; panel.appendChild(w); }
-  items.forEach((event) => {
-    const row = document.createElement('div'); row.className = 'selected-calendar-row';
-    const time = document.createElement('span'); time.className = 'ahead-time'; time.textContent = event.time;
-    const content = document.createElement('div');
-    const title = document.createElement('div'); title.textContent = event.title; content.appendChild(title);
-    if (event.location) { const place = document.createElement('div'); place.className = 'sub'; place.textContent = event.location; content.appendChild(place); }
-    row.append(time, content); panel.appendChild(row);
-  });
 }
 
 /* Ticking a task waits a few seconds with an Undo before it's sent to Todoist. */
@@ -2259,7 +2265,8 @@ function readDayPlan(notes, date) {
       (line.trimStart().startsWith('•') ? heads : own).push(line.trim());
     }
   }
-  return { plain: own.concat(heads.slice(0, 2)).join('\n'), plan };
+  // v102: with a structured plan, the plan carries the context; heads-up bullets show only when there's no plan.
+  return { plain: own.concat(plan ? [] : heads.slice(0, 2)).join('\n'), plan };
 }
 
 function dayActions() {
@@ -2267,9 +2274,8 @@ function dayActions() {
   const byId = new Map(tasks.map((t) => [String(t.id), t]));
   const used = new Set(), actionKeys = new Set();
   const optional = [];
-  const fallbackAction = (task) => ({
-    key: 'task:' + task.id, task, mode: 'task', label: task.name, minutes: task.duration
-  });
+  // v102: no minutes on plain tasks (a whole project's 5h30 isn't today's step).
+  const fallbackAction = (task) => ({ key: 'task:' + task.id, task, mode: 'task', label: task.name, minutes: null, note: '' });
   const planAction = (value) => {
     if (!value || typeof value.id !== 'string' || !/^[\w-]{1,80}$/.test(value.id)) return null;
     const taskId = typeof value.taskId === 'string' ? value.taskId : '';
@@ -2297,20 +2303,21 @@ function dayActions() {
         else actions.push(action);
       });
       if (actions.length) blocks.push({ title: typeof block.title === 'string' ? block.title.trim().slice(0, 60) : '',
-        window: typeof block.window === 'string' ? block.window.trim().slice(0, 45) : '', actions });
+        window: typeof block.window === 'string' ? block.window.trim().slice(0, 45) : '',
+        note: typeof block.note === 'string' ? block.note.trim().slice(0, 80) : '', actions });
     });
     if (Array.isArray(plan.optional)) plan.optional.slice(0, 6).forEach((value) => {
       const action = planAction(value);
-      if (!action) return;
-      if (action.task && taskDeadline(action.task)) blocks.push({ title: '', actions: [action] });
-      else optional.push(action);
+      // v102: the plan's choice stands (the iZotope sale stays optional even past its deadline).
+      if (action) optional.push(action);
     });
   }
   const unplaced = tasks.filter((task) => !used.has(String(task.id))).sort((a, b) =>
     Number(Boolean(taskDeadline(b))) - Number(Boolean(taskDeadline(a))) || taskPrio(b) - taskPrio(a));
   if (!plan) {
-    const core = unplaced.filter((t) => !t.optional || taskDeadline(t)).slice(0, 5);
-    if (core.length) blocks.push({ title: 'Up next', actions: core.map(fallbackAction) });
+    // v102: without a plan, the five most important P1–P3 tasks (deadlines first); the rest wait under All tasks.
+    const core = unplaced.filter((t) => (!t.optional && taskPrio(t) >= 2) || taskDeadline(t)).slice(0, 5);
+    if (core.length) blocks.push({ title: 'Up next', window: '', note: '', actions: core.map(fallbackAction) });
   }
   unplaced.filter((t) => t.optional && !taskDeadline(t)).slice(0, Math.max(0, 3 - optional.length))
     .forEach((t) => optional.push(fallbackAction(t)));
@@ -2362,103 +2369,170 @@ function planDisclosure(label, css, open) {
   return details;
 }
 
+/* v102: one row per step: a round tick on the left, the step, and its note. Tapping the step opens its details
+   (the task's description, about how long today's step is, Not today, Log time for a slice). */
 function planActionRow(action, state, focused) {
   const row = document.createElement('div');
-  row.className = 'plan-action';
-  const name = planText('div', 'plan-name', action.label);
-  const detail = [action.minutes ? action.minutes + ' min' : '', state.minutes ? state.minutes + ' min logged' : '',
-    action.task && action.task.deadline && /^\d{4}-\d{2}-\d{2}$/.test(action.task.deadline) ? 'Deadline ' + keyToDate(action.task.deadline).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '', action.note].filter(Boolean);
-  row.appendChild(name);
-  if (detail.length) row.appendChild(planText('div', 'sub', detail.join(' · ')));
-  const controls = document.createElement('div');
-  controls.className = 'plan-controls';
-  if (action.mode === 'task') {
-    const button = planButton('Complete task', () => completeTodoist(String(action.task.id), button, row, null));
-    button.setAttribute('aria-label', 'Complete task: ' + action.label);
-    button.disabled = isCompleting(String(action.task.id));
-    controls.appendChild(button);
-  } else {
-    controls.appendChild(planButton(action.mode === 'slice' ? 'Finish this step' : 'Done', () =>
-      changePlanAction(action, { status: 'done' }, 'Done for today')));
-  }
-  if (!taskDeadline(action.task) || action.mode === 'slice') controls.appendChild(planButton('Defer', () =>
-    changePlanAction(action, { status: 'deferred' }, 'Deferred for today')));
-  if (focused && action.mode === 'slice') {
-    const progress = planDisclosure('Log progress', 'plan-progress', false);
+  row.className = 'plan-action' + (focused ? ' focused' : '');
+  const check = document.createElement('button');
+  check.type = 'button'; check.className = 'plan-check';
+  check.setAttribute('aria-label', (action.mode === 'slice' ? 'Done for today: ' : 'Done: ') + action.label);
+  const body = document.createElement('div'); body.className = 'plan-body';
+  const name = planText('button', 'plan-name', action.label);
+  name.type = 'button'; name.setAttribute('aria-expanded', String(Boolean(focused)));
+  body.appendChild(name);
+  if (action.note) body.appendChild(planText('div', 'plan-note', action.note));
+  const more = document.createElement('div'); more.className = 'plan-more'; more.hidden = !focused;
+  const description = action.task && action.task.description ? String(action.task.description).replace(/\[([^\]]+)\]\([^)]+\)/g, '$1').trim() : '';
+  const facts = [action.mode === 'slice' && action.minutes ? 'About ' + action.minutes + ' min today' : '',
+    state.minutes ? state.minutes + ' min logged' : '',
+    action.task && /^\d{4}-\d{2}-\d{2}$/.test(action.task.deadline || '') ? (action.task.deadline === T.loadedDate ? 'Due today' : 'Due ' + keyToDate(action.task.deadline).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })) : ''].filter(Boolean);
+  if (facts.length) more.appendChild(planText('div', 'plan-facts', facts.join(' · ')));
+  if (description) more.appendChild(planText('div', 'plan-desc', description.length > 280 ? description.slice(0, 277) + '…' : description));
+  const controls = document.createElement('div'); controls.className = 'plan-controls';
+  controls.appendChild(planButton('Not today', () => changePlanAction(action, { status: 'deferred' }, 'Moved off today')));
+  if (action.mode === 'slice') {
+    const progress = planDisclosure('Log time', 'plan-progress', false);
     const form = document.createElement('form');
     const minutes = document.createElement('input');
-    minutes.type = 'number'; minutes.min = '1'; minutes.max = '600'; minutes.required = true;
+    minutes.type = 'number'; minutes.min = '1'; minutes.max = '600'; minutes.required = true; minutes.inputMode = 'numeric';
     minutes.placeholder = 'Minutes'; minutes.setAttribute('aria-label', 'Minutes worked');
-    const save = planText('button', 'link-btn', 'Save progress');
+    const save = planText('button', 'link-btn', 'Save');
     save.type = 'submit';
     form.onsubmit = (event) => {
       event.preventDefault();
       const value = Number(minutes.value);
-      if (Number.isInteger(value) && value > 0 && value <= 600) changePlanAction(action, { minutes: (planState()[action.key]?.minutes || 0) + value }, 'Progress logged');
+      if (Number.isInteger(value) && value > 0 && value <= 600) changePlanAction(action, { minutes: (planState()[action.key]?.minutes || 0) + value }, 'Time logged');
     };
     form.append(minutes, save); progress.appendChild(form); controls.appendChild(progress);
   }
-  row.appendChild(controls);
+  more.appendChild(controls);
+  body.appendChild(more);
+  name.onclick = () => { more.hidden = !more.hidden; name.setAttribute('aria-expanded', String(!more.hidden)); };
+  const date = T.loadedDate;
+  if (action.mode === 'task') {
+    check.disabled = isCompleting(String(action.task.id));
+    check.onclick = () => completeTodoist(String(action.task.id), check, row,
+      () => updatePlanState(date, action.key, { label: action.label, status: 'done', completed: true }));
+  } else {
+    check.onclick = () => {
+      check.disabled = true; row.classList.add('done');
+      try { completionPop(); } catch (e) { /* sound is optional */ }
+      setTimeout(() => changePlanAction(action, { status: 'done' }, 'Done for today'), 450);
+    };
+  }
+  row.append(check, body);
   return row;
 }
 
 const taskPrio = (t) => Number(t.priority || (T.prio && T.prio[t.id]) || 1);
+const planLayout = () => LS.get('todayPlanView', 'blocks') === 'focus' ? 'focus' : 'blocks';
 function renderTasksSoft() {
   if (!document.activeElement || !document.activeElement.matches('.plan-progress input')) renderTasks();
 }
+
+/* v102: calendar events for the plan. Times become "7pm" / "10:30am". Each event is slotted before the first block
+   that ends after it starts, using the block's title or window ("This morning" ends 12:00, "This afternoon" 17:00,
+   "Before 7pm" 19:00, "13:00–15:00" 15:00; "This evening" goes last). All-day events come first. */
+function clockLabel(minutes) {
+  const h = Math.floor(minutes / 60) % 24, m = minutes % 60;
+  return ((h % 12) || 12) + (m ? ':' + String(m).padStart(2, '0') : '') + (h < 12 ? 'am' : 'pm');
+}
+function planEvents() {
+  return (T.calendar || []).map((event, index) => {
+    const time = String(event.time || '');
+    const parts = time.match(/(\d{1,2}):(\d{2})/g) || [];
+    const toMin = (text) => { const [h, m] = text.split(':').map(Number); return h * 60 + m; };
+    const allDay = /^All day\b/i.test(time), continues = /^Continues\b/i.test(time);
+    const start = allDay ? -2 : continues ? -1 : parts.length ? toMin(parts[0]) : 24 * 60;
+    const end = /continues\s*$/i.test(time) || !parts.length ? 24 * 60 : toMin(parts[parts.length - 1]);
+    const label = allDay ? 'All day' : continues ? 'Until ' + (parts.length ? clockLabel(end) : 'later') : parts.length ? clockLabel(start) : '';
+    return { title: String(event.title || 'Event'), location: String(event.location || ''), start, end, label, index };
+  }).sort((a, b) => a.start - b.start || a.index - b.index);
+}
+function blockEnd(block) {
+  const text = ((block.window || '') + ' ' + (block.title || '')).toLowerCase();
+  const time = text.match(/(?:before|by|until|till|–|-|to)\s*(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)?/);
+  if (time) {
+    let h = Number(time[1]); const m = Number(time[2] || 0);
+    if (time[3] === 'pm' && h < 12) h += 12; else if (!time[3] && h < 8) h += 12;
+    if (h <= 24) return h * 60 + m;
+  }
+  if (/morning/.test(text)) return 12 * 60;
+  if (/lunch|midday/.test(text)) return 14 * 60;
+  if (/afternoon/.test(text)) return 17 * 60;
+  if (/evening|tonight|night|bed/.test(text)) return 24 * 60;
+  return null;
+}
+function planEventRow(event, past) {
+  const row = document.createElement('div');
+  row.className = 'plan-event' + (past ? ' past' : '');
+  row.appendChild(planText('span', 'plan-event-time', event.label));
+  const body = document.createElement('div');
+  body.appendChild(planText('div', 'plan-event-title', event.title));
+  if (event.location) body.appendChild(planText('div', 'plan-note', event.location));
+  row.appendChild(body);
+  return row;
+}
+
 function renderTasks() {
   const target = $('focus');
   if (!target || !T.loadedDate) return;
   const open = new Set(Array.from(target.querySelectorAll('details[open][data-plan-fold]'), (details) => details.dataset.planFold));
+  const openRows = new Set(Array.from(target.querySelectorAll('.plan-action[data-key] .plan-more:not([hidden])'), (more) => more.closest('.plan-action').dataset.key));
   const activeElement = document.activeElement;
-  const wasView = target.contains(activeElement) && activeElement.closest('[data-plan-fold="view"]');
   const wasPlanAction = target.contains(activeElement) && activeElement.closest('.plan-action');
   const fragment = document.createDocumentFragment();
   const { blocks, optional, tasks } = dayActions(), state = planState();
-  const layout = LS.get('todayPlanView', 'blocks') === 'focus' ? 'focus' : 'blocks';
-  const toolbar = document.createElement('div');
-  toolbar.className = 'plan-toolbar';
-  toolbar.appendChild(planText('h2', 'task-tier', 'Plan'));
-  const views = planDisclosure('View', 'plan-views', open.has('view'));
-  views.dataset.planFold = 'view';
-  [['blocks', 'Blocks'], ['focus', 'Focus']].forEach(([key, label]) => {
-    const button = planButton(label, () => { LS.set('todayPlanView', key); renderTasks(); });
-    button.setAttribute('aria-pressed', String(key === layout));
-    views.appendChild(button);
-  });
-  toolbar.appendChild(views); fragment.appendChild(toolbar);
-
+  const layout = planLayout();
   const active = (action) => !(state[action.key] && state[action.key].status);
-  const visible = new Set();
   const addAction = (parent, action, focused) => {
-    if (action.task) visible.add(String(action.task.id));
-    parent.appendChild(planActionRow(action, state[action.key] || {}, focused));
+    const row = planActionRow(action, state[action.key] || {}, focused || openRows.has(action.key));
+    row.dataset.key = action.key;
+    parent.appendChild(row);
   };
+  const isToday = T.loadedDate === (T.workingDay || T.loadedDate);
+  const nowMinutes = (() => { const d = new Date(); return d.getHours() * 60 + d.getMinutes(); })();
+  const events = planEvents();
+  const past = (event) => isToday && event.start !== -2 && event.end <= nowMinutes;
   const upcoming = [].concat(...blocks.map((block) => block.actions.filter(active)));
   if (T.tasksError) fragment.appendChild(planText('p', 'status', T.tasksError));
-  if (!upcoming.length && !T.tasksError) fragment.appendChild(planText('p', 'muted calm', 'No more planned steps.'));
-  if (layout === 'focus' && upcoming.length) {
-    const card = document.createElement('div'); card.className = 'plan-block';
-    const block = blocks.find((item) => item.actions.includes(upcoming[0]));
-    if (block.title) card.appendChild(planText('h3', 'task-tier', block.title));
-    addAction(card, upcoming[0], true);
-    fragment.appendChild(card);
-  }
-  if (layout === 'blocks') blocks.forEach((block) => {
-    const actions = block.actions.filter(active);
-    if (!actions.length) return;
-    const card = document.createElement('div'); card.className = 'plan-block';
-    if (block.title) card.appendChild(planText('h3', 'task-tier', block.title + (block.window ? ' · ' + block.window : '')));
-    actions.forEach((action) => addAction(card, action, false)); fragment.appendChild(card);
-  });
 
-  const deadlines = tasks.filter((task) => taskDeadline(task) && !visible.has(String(task.id)));
-  if (deadlines.length) {
-    const section = document.createElement('section'); section.className = 'plan-deadlines';
-    section.appendChild(planText('h3', 'task-tier', 'Deadlines'));
-    deadlines.forEach((task) => section.appendChild(taskRow(task, false)));
-    fragment.appendChild(section);
+  const blockCard = (block, actions, focused) => {
+    const card = document.createElement('section'); card.className = 'plan-block';
+    if (block.title || block.note) {
+      const head = document.createElement('div'); head.className = 'plan-block-head';
+      if (block.title) head.appendChild(planText('h3', 'plan-block-title', block.title + (block.window && !block.title.includes(block.window) ? ' · ' + block.window : '')));
+      if (block.note) head.appendChild(planText('div', 'plan-block-note', block.note));
+      card.appendChild(head);
+    }
+    actions.forEach((action) => addAction(card, action, focused));
+    return card;
+  };
+
+  if (layout === 'focus') {
+    if (upcoming.length) {
+      const block = blocks.find((item) => item.actions.includes(upcoming[0]));
+      fragment.appendChild(blockCard(block, [upcoming[0]], true));
+      if (upcoming[1]) fragment.appendChild(planText('p', 'plan-then', 'Then: ' + upcoming[1].label));
+    }
+    const next = events.find((event) => !past(event) && event.start >= 0);
+    if (next) fragment.appendChild(planEventRow(next, false));
+  } else {
+    const ends = []; let last = null;
+    blocks.forEach((block) => { const end = blockEnd(block); last = end === null ? last : end; ends.push(last === null ? -1 : last); });
+    const slot = (event) => { const i = ends.findIndex((end) => end > event.start); return i < 0 ? blocks.length : i; };
+    const placed = events.map((event) => ({ event, at: event.start < 0 ? 0 : slot(event) }));
+    blocks.forEach((block, index) => {
+      placed.filter((item) => item.at === index).forEach((item) => fragment.appendChild(planEventRow(item.event, past(item.event))));
+      const actions = block.actions.filter(active);
+      if (actions.length) fragment.appendChild(blockCard(block, actions, false));
+    });
+    placed.filter((item) => item.at >= blocks.length).forEach((item) => fragment.appendChild(planEventRow(item.event, past(item.event))));
   }
+  const doneCount = Object.values(state).filter((item) => item.status === 'done').length;
+  if (!upcoming.length && !T.tasksError) fragment.appendChild(planText('p', 'muted calm', doneCount ? 'That’s everything planned. Nice work.' : 'Nothing planned.'));
+
   const extras = optional.filter(active);
   if (extras.length) {
     const section = planDisclosure('If there’s time', 'plan-fold', open.has('optional'));
@@ -2466,35 +2540,45 @@ function renderTasks() {
     extras.forEach((action) => addAction(section, action, false));
     fragment.appendChild(section);
   }
-  [['done', 'Done today'], ['deferred', 'Deferred']].forEach(([status, title]) => {
-    const entries = Object.entries(state).filter(([, item]) => item.status === status);
-    if (!entries.length) return;
-    const section = planDisclosure(title, 'plan-fold', open.has(status)); section.dataset.planFold = status;
-    entries.forEach(([key, item]) => {
-      const row = planText('div', 'plan-restored', item.label);
-      const date = T.loadedDate;
-      row.appendChild(planButton('Restore', () => updatePlanState(date, key, Object.assign({}, item, { status: '' }))));
+  const done = Object.entries(state).filter(([, item]) => item.status === 'done');
+  const later = Object.entries(state).filter(([, item]) => item.status === 'deferred');
+  if (done.length || later.length) {
+    const label = done.length ? 'Done today · ' + done.length : 'Not today · ' + later.length;
+    const section = planDisclosure(label, 'plan-fold plan-fold-small', open.has('done'));
+    section.dataset.planFold = 'done';
+    const date = T.loadedDate;
+    done.forEach(([key, item]) => {
+      const row = planText('div', 'plan-restored done', item.label);
+      if (!item.completed) row.appendChild(planButton('Undo', () => updatePlanState(date, key, Object.assign({}, item, { status: '' }))));
+      section.appendChild(row);
+    });
+    later.forEach(([key, item]) => {
+      const row = planText('div', 'plan-restored', item.label + ' (not today)');
+      row.appendChild(planButton('Bring back', () => updatePlanState(date, key, Object.assign({}, item, { status: '' }))));
       section.appendChild(row);
     });
     fragment.appendChild(section);
-  });
-  if (tasks.length) {
-    const all = planDisclosure('All tasks', 'plan-fold', open.has('all'));
-    all.dataset.planFold = 'all';
-    if (all.open) tasks.forEach((task) => all.appendChild(taskRow(task)));
-    else all.addEventListener('toggle', () => {
-      if (all.open && all.childElementCount === 1) tasks.forEach((task) => all.appendChild(taskRow(task)));
-    });
-    fragment.appendChild(all);
   }
   target.replaceChildren(fragment);
-  if (wasView) views.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
-  else if (wasPlanAction) (target.querySelector('.plan-action button:not(:disabled)') || views.firstElementChild).focus({ preventScroll: true });
+  T.dayTasks = tasks;
+  if ($('plan-view')) $('plan-view').textContent = layout === 'focus' ? 'Blocks view' : 'Focus view';
+  if ($('all-tasks') && !$('all-tasks').hidden) renderAllTasks();
+  if (wasPlanAction) { const next = target.querySelector('.plan-check:not(:disabled)'); if (next) next.focus({ preventScroll: true }); }
+}
+
+function renderAllTasks() {
+  const list = $('all-tasks');
+  const tasks = T.dayTasks || [];
+  list.replaceChildren();
+  if (!tasks.length) { list.appendChild(planText('p', 'muted', 'No tasks for this day.')); return; }
+  tasks.forEach((task) => list.appendChild(taskRow(task)));
 }
 
 setInterval(() => {
   if (view !== 'today' || T.loading || !T.loadedDate || T.manual || !Conn.paired()) return;
   if (londonWorkingDay(T.rolloverMinutes) !== T.loadedDate) { T.choice = null; loadDay(true); }
+  // v102: a tablet left open on Today picks up a plan rearranged from the phone within five minutes.
+  else if (!document.hidden && Date.now() - T.lastLoad > 300000) loadDay(false);
 }, 60000);
 
 /* ---------- inbox ---------- */
