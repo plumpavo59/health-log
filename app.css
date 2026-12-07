@@ -1,4 +1,4 @@
-/* Life HQ phone app (Dashboard) · app.css v100: shared styles. Light and dark use the same variables; data-look applies Life HQ's Paper, Night and E-ink palettes. */
+/* Life HQ phone app (Dashboard) · app.css v101: shared styles. Light and dark use the same variables; data-look applies Life HQ's Paper, Night and E-ink palettes. */
 :root{
   --bg:#fff;--card:#fff;--ink:#202020;--on-ink:#fff;--text2:#3a3a3a;--muted:#575757;--muted2:#6e6e6e;--faint:#8a8a8a;
   --line:#b9b9b9;--line2:#d4d4d4;--line3:#e2e2e2;--soft:#f2f2f0;--hover:#eeeeec;--bad:#9b1c1c;--track:#c8c8c8;
@@ -828,3 +828,38 @@ html.share-mode .eyebrow{visibility:hidden}
 .due-row:first-child{border-top:0}
 .due-act{flex:none;font-weight:600;font-size:.9rem;padding:6px 14px;border-radius:999px;border:1.5px solid var(--ink)}
 .due-row:active .due-act{background:var(--ink);color:var(--on-ink)}
+
+/* v101 · Today plan, using the dashboard's existing paper and e-ink tokens. */
+.plan-toolbar { display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:8px; }
+.plan-toolbar .task-tier { margin:0; }
+.plan-views { text-align:right; }
+.plan-views summary, .plan-fold summary { cursor:pointer; color:var(--muted); }
+.plan-views summary { display:inline-block; padding:5px 0 5px 8px; font-size:.82rem; }
+.plan-views summary::after { content:' ▾'; }
+.plan-views[open] summary::after { content:' ▴'; }
+.plan-views .link-btn { margin-left:6px; min-height:32px; }
+.plan-views button[aria-pressed=true] { background:var(--soft); color:var(--ink); }
+.plan-block { border:1px solid var(--line2); border-radius:10px; padding:10px 14px; margin:0 0 10px; background:var(--card); }
+.plan-block .task-tier { margin:0 0 4px; }
+.plan-action { padding:8px 0; overflow-wrap:anywhere; }
+.plan-action + .plan-action { border-top:1px solid var(--line3); }
+.plan-action.done { opacity:.6; }
+.plan-name { font-weight:600; }
+.plan-controls { display:flex; align-items:baseline; flex-wrap:wrap; gap:4px 12px; margin-top:4px; }
+.plan-controls .link-btn { min-height:32px; }
+.plan-progress { font-size:.82rem; }
+.plan-progress summary { color:var(--muted); cursor:pointer; padding:6px 0; }
+.plan-progress form { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
+.plan-progress input { width:86px; padding:6px; border:1px solid var(--line2); background:var(--bg); color:var(--ink); }
+.plan-fold { border-top:1px solid var(--line3); }
+.plan-fold summary { padding:9px 0; font-size:.9rem; }
+.plan-fold[open] { padding-bottom:8px; }
+.plan-restored { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+.plan-deadlines { margin:12px 0; }
+.plan-footer { display:flex; align-items:center; flex-wrap:wrap; gap:12px; margin:12px 0 18px; font-size:.85rem; }
+.plan-footer a { color:var(--muted); }
+.sleep-prompt { display:flex; align-items:center; gap:8px; }
+.sleep-prompt .due-row { flex:1; min-width:0; }
+.sleep-prompt > .link-btn { flex:none; }
+#tabbar button[aria-busy=true]::after { content:'…'; position:absolute; top:2px; right:5px; color:var(--muted); }
+#tabbar button[aria-busy=true] { position:relative; }

@@ -1,4 +1,4 @@
-/* app.js v100 · Life HQ phone app (the Dashboard). v100: settings live on the shared Life HQ page (/life-hq/settings.html); theme is Life HQ's lhq.theme.
+/* app.js v101 · Life HQ phone app (the Dashboard).
    Life HQ phone app: Today (dashboard) and Health log in one page.
    Each Home Screen icon opens on its own tab and is paired separately (iPhone keeps
    each icon's storage apart). Talks only to the Ru - Inbox Receiver script. */
@@ -8,7 +8,7 @@ if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = func
 if (!DocumentFragment.prototype.replaceChildren) DocumentFragment.prototype.replaceChildren = Element.prototype.replaceChildren;
 if (!Object.fromEntries) Object.fromEntries = (it) => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };
 if (!String.prototype.replaceAll) String.prototype.replaceAll = function (a, b) { return this.split(a).join(b); };
-const APP_VERSION = 'v100 · 30 Nov';   // also in version.json and sw.js
+const APP_VERSION = 'v101 · 7 Dec';   // also in version.json and sw.js
 const ROOT = document.documentElement;
 /* v40 share mode: a link ending #share=<receiver id> opens a view-only Health page for one person, who
    unlocks it with their own password (Sharing tab in the health tracker). Nothing can be logged from it. */
@@ -158,7 +158,7 @@ function showView(v) {
   else if (v === 'ahead') aheadEnter();
   else if (v === 'sort') sortEnter();
   else if (v === 'money') moneyEnter();
-  else if (v === 'log') { logRender(); logMoreRender(); if (Conn.canLog() && Date.now() - (cfg.at || 0) > 60000) logRefreshConfig(); }  // v94: health data loads when Log opens
+  else if (v === 'log') { logRender(); logMoreRender(); if (Conn.canLog() && (!logDayReady() || Date.now() - (cfg.at || 0) > 60000)) logRefreshConfig(); }  // v94: health data loads when Log opens
   else if (v === 'trends') trendsEnter();
 }
 document.querySelectorAll('#tabbar [data-tab]').forEach((b) => b.addEventListener('click', () => {
@@ -177,12 +177,13 @@ window.addEventListener('storage', (e) => { if (e.key === 'hl.tabs' || e.key ===
 if (!SHARE_ID) LS.set('appVersion', APP_VERSION);
 
 /* ================= toast ================= */
-let toastTimer = null;
+let toastTimer = null, toastUndo = null;
 function toast(text, undoId) {
   $('toast-text').textContent = text;
   const b = $('toast-btn');
   b.hidden = !undoId;
-  b.dataset.v = undoId || '';
+  toastUndo = typeof undoId === 'function' ? undoId : null;
+  b.dataset.v = toastUndo ? '' : undoId || '';
   const notice = $('toast');
   notice.toggleAttribute('data-undo', Boolean(undoId));
   notice.hidden = false;
@@ -190,6 +191,7 @@ function toast(text, undoId) {
   toastTimer = setTimeout(() => { $('toast').hidden = true; }, undoId ? UNDO_MS : 3000);
 }
 $('toast-btn').addEventListener('click', () => {
+  if (toastUndo) { const undo = toastUndo; toastUndo = null; $('toast').hidden = true; undo(); return; }
   const id = $('toast-btn').dataset.v;
   if (id && id.indexOf('task:') === 0) { const p = pendingDone[id.slice(5)]; if (p) p.undo(); $('toast').hidden = true; }
   else if (id) logUndo(id);
@@ -209,9 +211,7 @@ const GEAR = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-
 
 /* ================= LOG view ================= */
 const FALLBACK = {
-  meds: [{ name: 'Celecoxib', strength: '200 mg', perDay: 2 }, { name: 'Omeprazole', strength: '20 mg', perDay: 1 },
-    { name: 'Elvanse', strength: '30 mg', perDay: 1 }, { name: 'Amitriptyline', strength: '10 mg', perDay: 1 },
-    { name: 'Probiotic', strength: '70 ml', perDay: 1 }],
+  meds: [],
   foods: ['Green apple', 'Dark chocolate', 'Cashews', 'Onigiri', 'Samosa', 'Coffee with oat milk', 'Chai with oat milk'],
   trial: null, today: { meds: {}, wakeAt: '', lastCheckin: '' }
 };
@@ -224,9 +224,9 @@ const keyToDate = (k) => { const p = k.split('-').map(Number); return new Date(p
 const addDays = (k, n) => { const d = keyToDate(k); d.setDate(d.getDate() + n); return dayKey(d); };
 const newId = () => 'app_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 10);
 
-let cached = LS.get('config', null);
+const cached = LS.get('config', null);
 let cfg = cached && cached.data ? cached.data : FALLBACK;
-if (!cached || cached.day !== dayKey(new Date())) cfg = Object.assign({}, cfg, { today: { meds: {}, wakeAt: '', lastCheckin: '' } });
+if (cfg.todayHday !== healthKey(new Date())) cfg = Object.assign({}, cfg, { today: FALLBACK.today });
 let recent = LS.get('recent', []).filter((r) => r.day >= dayKey(new Date(Date.now() - 2 * 86400000)));
 let queue = LS.get('queue', []);
 const pending = {};
@@ -281,7 +281,7 @@ const S = {
   open: false, period: null, stage: null, inBed: null, inBedFor: null, scores: {}, checkNote: '', calMed: null, moment: [], momentNote: '',
   bristol: null, size: null, urgent: false, bpain: '', bowelNote: '',
   meds: [], doses: {}, food: '', time: null, timeOpen: false,
-  sheet: null, sheetFresh: false, refreshing: false, inboxText: '', inboxStatus: '', dirty: false,
+  sheet: null, sheetFresh: false, refreshing: false, inboxText: LS.get('unsentInboxDraft', ''), inboxStatus: '', dirty: false,
   sleepT: { bed: '', wake: '', up: '' }, wakeFlags: {}, watch: {}, rate: {},
   actText: '', actType: null, actMin: null, actEffort: null
 };
@@ -620,9 +620,10 @@ function calendarView(name, d, today, cls) {
    "Into bed tonight". One tap opens a small window with the time (now, or the real time typed later); a time already
    logged opens to change it. Saved as a Check-in row (Period Bed / Getting up, no ratings, "sleep time only"), which
    the Oura script and the app read as in bed / out of bed. The ring's own night (asleep, woke, hours) shows beside it. */
+const logDayReady = () => cfg.todayHday === healthKey(new Date()) && Boolean(cfg.at);
 const SLEEP_SLOTS = { lastbed: 'Into bed last night', up: 'Out of bed', bed: 'Into bed tonight' };
 function sleepMarks() {
-  const m = (cfg.today && cfg.today.sleepMarks) || {}, K = healthKey(new Date());
+  const m = (logDayReady() && cfg.today && cfg.today.sleepMarks) || {}, K = healthKey(new Date());
   const out = { lastbed: m.lastBed || null, up: m.up || null, bed: m.tonightBed || null, night: m.night || null };
   recent.forEach((r) => {
     if (r.status === 'failed' || !r.sleepSlot || r.sleepK !== K) return;
@@ -671,12 +672,16 @@ const stressToday = () => {
    if it isn't rated yet. From 19:30: today's stress. From 21:00: tonight's Into bed. */
 function sleepCardView() {
   const m = sleepMarks(), now = new Date(), h = now.getHours(), mins = h * 60 + now.getMinutes();
-  const night = h < 4, rows = [];
+  if (!logDayReady()) return '';
+  const night = h < 4, rows = [], day = healthKey(now);
+  const dismissed = LS.get('sleepDismissed', {});
   const row = (act, v, label, verb) => rows.push('<button type="button" class="due-row" data-act="' + act + '"' + (v ? ' data-v="' + v + '"' : '') + '>' +
     '<span>' + label + '</span><span class="due-act">' + verb + '</span></button>');
   if (h >= 4 && h < 15) {
-    if (!m.lastbed) row('sleep-open', 'lastbed', 'When did you go to bed?', 'Log');
-    if (!m.up) row('sleep-open', 'up', 'When did you get up?', 'Log');
+    if (!m.lastbed && dismissed.lastbed !== day) rows.push('<div class="sleep-prompt">' +
+      '<button type="button" class="due-row" data-act="sleep-open" data-v="lastbed"><span>When did you go to bed?</span><span class="due-act">Log</span></button>' +
+      '<button type="button" class="link-btn" data-act="sleep-unknown">I don’t know</button></div>');
+    if (!m.up && !(m.night && m.night.up)) row('sleep-open', 'up', 'When did you get up?', 'Log');
   }
   if (h >= 4 && mins < 19 * 60 + 30 && !sleepRatedToday()) row('sleeprate-open', '', 'How did you sleep?', 'Rate');
   if ((mins >= 19 * 60 + 30 || night) && !stressToday()) row('stress-open', '', 'How stressful was today?', 'Rate');
@@ -1106,7 +1111,8 @@ function setLogInboxStatus(text, clearAfter) {
 function logInboxSubmit() {
   const text = (S.inboxText || '').trim();
   if (!text) return;
-  queueInbox(text, 'log');
+  queueInbox(text);
+  LS.del('unsentInboxDraft');
   S.inboxText = '';
   const el = $('log-inbox-text'); if (el) { el.value = ''; autoGrow(el); }
   setLogInboxStatus(navigator.onLine ? 'Sending…' : 'Waiting to send');
@@ -1125,7 +1131,7 @@ const X_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke
 /* Doses logged today per medicine (server count + this phone's not-yet-sent ones). */
 function medTakenToday(m) {
   const hk = healthKey(new Date());
-  return (((cfg.today || {}).meds || {})[m.name] || 0) +
+  return (logDayReady() ? (((cfg.today || {}).meds || {})[m.name] || 0) : 0) +
     recent.filter((r) => r.kind === 'meds' && r.hday === hk && notYetInSheet(r) && (r.meds || []).includes(m.name)).length;
 }
 function quickCount(kind) {
@@ -1134,6 +1140,7 @@ function quickCount(kind) {
     const routine = logMeds().filter((m) => Number(m.perDay) > 0 && !maxTabs(m));
     // All supplements together count as one daily item.
     const sup = suppList().length ? 1 : 0;
+    if (!logDayReady()) return '';
     const total = routine.reduce((t, m) => t + Number(m.perDay), 0) + sup;
     if (!total) return '';
     const done = routine.reduce((t, m) => t + Math.min(medTakenToday(m), Number(m.perDay)), 0) + (sup && suppDoneToday() ? 1 : 0);
@@ -1161,8 +1168,8 @@ function sheetView() {
     const suppChip = sup.length ? '<button type="button" class="chip med" data-act="supp-toggle" aria-pressed="' + S.suppOn + '"><small class="dose-top">' + sup.length + ' to choose</small><span class="med-name"><b>Supplements</b>' + (suppDoneToday() ? '<span class="taken" aria-label="logged today">✓</span>' : '') + '</span></button>' : '';
     // v39: what's still to take today comes first, then what's done, then the as-needed ones.
     const chip = (m) => '<button type="button" class="chip med" data-act="med" data-v="' + esc(m.name) + '" aria-pressed="' + S.meds.includes(m.name) + '"><small class="dose-top">' + esc(chipDoseTop(m)) + '</small><span class="med-name"><b>' + esc(m.name) + '</b>' + takenMark(m) + '</span></button>';
-    const all = logMeds(), hk = healthKey(new Date());
-    const nToday = (m) => (((cfg.today || {}).meds || {})[m.name] || 0) + recent.filter((r) => r.kind === 'meds' && r.hday === hk && notYetInSheet(r) && (r.meds || []).includes(m.name)).length;
+    const all = logMeds();
+    const nToday = (m) => medTakenToday(m);
     const routine = all.filter((m) => Number(m.perDay) !== 0), asNeededMeds = all.filter((m) => Number(m.perDay) === 0);
     const due = routine.filter((m) => nToday(m) < (m.perDay || 1)), done = routine.filter((m) => nToday(m) >= (m.perDay || 1));
     const suppDone = suppDoneToday();
@@ -1171,6 +1178,9 @@ function sheetView() {
     body = '<div class="chips med-groups">' + (dueHtml ? head('Still to take today') + dueHtml : '') + (doneHtml ? head('Done today') + doneHtml : '') +
       (asNeededMeds.length ? head('As needed') + asNeededMeds.map(chip).join('') : '') +
       '<button type="button" class="chip other" data-act="other-med">Other…</button></div>' + doseRows() + suppRow() + historyView();
+    if (!all.length && !sup.length && !logDayReady()) {
+      body = '<p class="status" role="status">' + (configRequest || !configFailed ? 'Loading medication list…' : 'Medication list unavailable. Refresh to try again.') + '</p>' + body;
+    }
   } else if (S.sheet === 'bowel') {
     btn = '<button type="button" class="log" data-act="bowel"' + (S.bristol ? '' : ' disabled') + '>Log</button>';
     body = bowelBody();
@@ -1305,7 +1315,7 @@ function flareToday() {
 /* Logged today (this health day, 4am cut-off): ✓ when done, "1/2" part-way for twice-daily medicines. */
 function takenMark(m) {
   const hk = healthKey(new Date());
-  let n = ((cfg.today || {}).meds || {})[m.name] || 0;
+  let n = logDayReady() ? ((cfg.today || {}).meds || {})[m.name] || 0 : 0;
   n += recent.filter((r) => r.kind === 'meds' && r.hday === hk && notYetInSheet(r) && (r.meds || []).includes(m.name)).length;
   if (!n) return '';
   const per = m.perDay || 1;
@@ -1493,16 +1503,30 @@ async function logFlush() {
   logRenderSoft();
 }
 
-async function logRefreshConfig() {
-  if (!Conn.canLog()) return;
-  const asked = Date.now();  // v77: cfg.at = when the sheet was asked, so only entries saved before that count as in it
+let configRequest = null, configFailed = false;
+function logRefreshConfig() {
+  if (!Conn.canLog()) return Promise.resolve(false);
+  if (configRequest) return configRequest;
+  configFailed = false;
+  const tab = document.querySelector('#tabbar [data-tab="log"]');
+  if (tab) tab.setAttribute('aria-busy', 'true');
+  configRequest = fetchLogConfig().then((ok) => { configFailed = !ok; return ok; }).finally(() => {
+    configRequest = null;
+    if (tab) tab.removeAttribute('aria-busy');
+    if (configFailed && view === 'log') logRenderSoft();
+  });
+  return configRequest;
+}
+
+async function fetchLogConfig() {
+  const asked = Date.now(), requestedDay = healthKey(new Date());  // v77: cfg.at = when the sheet was asked, so only entries saved before that count as in it
   try {
     const res = await api(SHARE_ID ? { action: 'config', visit: !SHR.visitSent } : { action: 'config' });
     if (SHARE_ID && res && res.success) { SHR.visitSent = true; SHR.loadError = ''; }
     if (SHARE_ID && res && !res.success && res.auth !== false) SHR.loadError = res.error || 'No answer.';
     if (res && res.success) {
       cfg = { meds: res.meds || FALLBACK.meds, foods: res.foods || [], trial: res.trial || null, history: res.history || null, symptoms: res.symptoms || null, recentMeds: res.recentMeds,
-        supps: res.supps || [], suppOrder: res.suppOrder, watch: res.watch || [], todayLog: res.todayLog, todayHday: healthKey(new Date()), at: asked, plan: res.plan || null, suppPlan: res.suppPlan || null, episodes: res.episodes || [], share: res.share || null, clarity: !!res.clarity, today: res.today || FALLBACK.today };
+        supps: res.supps || [], suppOrder: res.suppOrder, watch: res.watch || [], todayLog: res.todayLog, todayHday: requestedDay, at: asked, plan: res.plan || null, suppPlan: res.suppPlan || null, episodes: res.episodes || [], share: res.share || null, clarity: !!res.clarity, today: res.today || FALLBACK.today };
       if ($('medications') && !$('medications').hidden) renderRecentMeds();
       if (S.sheet && document.activeElement && /INPUT/.test(document.activeElement.tagName) && document.activeElement.closest('#sheet')) {
         LS.set('config', { data: cfg, day: dayKey(new Date()) });   // don't rebuild a sheet while typing in it
@@ -1635,6 +1659,15 @@ function logAct(el) {
     openSheet('edit');
   }
   else if (act === 'edit-save') { editSend('save'); }
+  else if (act === 'sleep-unknown') {
+    const day = healthKey(new Date()), dismissed = LS.get('sleepDismissed', {});
+    LS.set('sleepDismissed', Object.assign({}, dismissed, { lastbed: day }));
+    logRender();
+    toast('Bedtime prompt dismissed', () => {
+      const current = LS.get('sleepDismissed', {});
+      if (current.lastbed === day) { delete current.lastbed; LS.set('sleepDismissed', current); logRenderSoft(); }
+    });
+  }
   else if (act === 'sleep-open') {
     const mk = sleepMarks()[v], now = new Date();
     S.sleepEdit = { mark: v, row: mk && mk.row ? mk.row : null, t: mk ? mk.t : null, hm: mk ? mk.hm : '' };
@@ -1856,7 +1889,7 @@ document.addEventListener('input', (ev) => {
 /* ================= TODAY view ================= */
 const T = {
   tasks: [], loadedDate: '', rolloverMinutes: 40, choice: null, manual: false, req: 0, lastLoad: 0, built: false,
-  completing: new Set(), carry: null, carryDone: new Set(), pendingLog: null, saving: false, panelReq: {}
+  completing: new Set(), carry: null, carryDone: new Set(), panelReq: {}, plan: null, tasksError: '', loading: false
 };
 const TODOIST_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="1" y="1" width="22" height="22" rx="5" fill="currentColor"/><path d="M5 7.5 9 9.5 19 4.5 M5 12 9 14 19 9 M5 16.5 9 18.5 19 13.5" fill="none" style="stroke:var(--bg)" stroke-width="1.6" stroke-linejoin="round"/></svg>';
 const GPT_SVG = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor" fill-rule="evenodd"><path d="M9.205 8.658v-2.26c0-.19.072-.333.238-.428l4.543-2.616c.619-.357 1.356-.523 2.117-.523 2.854 0 4.662 2.212 4.662 4.566 0 .167 0 .357-.024.547l-4.71-2.759a.797.797 0 00-.856 0l-5.97 3.473zm10.609 8.8V12.06c0-.333-.143-.57-.429-.737l-5.97-3.473 1.95-1.118a.433.433 0 01.476 0l4.543 2.617c1.309.76 2.189 2.378 2.189 3.948 0 1.808-1.07 3.473-2.76 4.163zM7.802 12.703l-1.95-1.142c-.167-.095-.239-.238-.239-.428V5.899c0-2.545 1.95-4.472 4.591-4.472 1 0 1.927.333 2.712.928L8.23 5.067c-.285.166-.428.404-.428.737v6.898zM12 15.128l-2.795-1.57v-3.33L12 8.658l2.795 1.57v3.33L12 15.128zm1.796 7.23c-1 0-1.927-.332-2.712-.927l4.686-2.712c.285-.166.428-.404.428-.737v-6.898l1.974 1.142c.167.095.238.238.238.428v5.233c0 2.545-1.974 4.472-4.614 4.472zm-5.637-5.303l-4.544-2.617c-1.308-.761-2.188-2.378-2.188-3.948A4.482 4.482 0 014.21 6.327v5.423c0 .333.143.571.428.738l5.947 3.449-1.95 1.118a.432.432 0 01-.476 0zm-.262 3.9c-2.688 0-4.662-2.021-4.662-4.519 0-.19.024-.38.047-.57l4.686 2.71c.286.167.571.167.856 0l5.97-3.448v2.26c0 .19-.07.333-.237.428l-4.543 2.616c-.619.357-1.356.523-2.117.523zm5.899 2.83a5.947 5.947 0 005.827-4.756C22.287 18.339 24 15.84 24 13.296c0-1.665-.713-3.282-1.998-4.448.119-.5.19-.999.19-1.498 0-3.401-2.759-5.947-5.946-5.947-.642 0-1.26.095-1.88.31A5.962 5.962 0 0010.205 0a5.947 5.947 0 00-5.827 4.757C1.713 5.447 0 7.945 0 10.49c0 1.666.713 3.283 1.998 4.448-.119.5-.19 1-.19 1.499 0 3.401 2.759 5.946 5.946 5.946.642 0 1.26-.095 1.88-.309a5.96 5.96 0 004.162 1.713z"/></svg>';
@@ -1880,19 +1913,10 @@ function todayMarkup() {
     '<div id="message" class="status" role="status" aria-live="polite"></div>' +
     '<div id="extras-status" class="status" role="status" aria-live="polite"></div>' +
     '<section id="day-notes" class="notes-panel" aria-label="Day notes" hidden></section>' +
-    '<section id="day-calendar" aria-label="Calendar and plan" hidden></section>' +
-    '<section id="today-tasks" class="task-list" aria-label="Tasks"><div id="focus"></div></section>' +
-    '<section id="tomorrow" class="tomorrow" aria-label="Tomorrow" hidden></section>' +
-    '<section class="optional-section"><button id="toggle" type="button" aria-expanded="false" aria-controls="optional">Other tasks</button>' +
-      '<div id="optional" hidden><div id="extra"></div></div></section>' +
-    '<section id="logging" class="lower-section" aria-label="Inbox"><form id="log-form">' +
-      '<textarea id="log-text" aria-label="Add something to your inbox" rows="2" maxlength="20000" placeholder="Add to inbox…"></textarea>' +
-      '<div class="logging-actions"><button id="save-log" type="submit">Add to inbox</button></div>' +
-      '<div id="log-status" class="status" role="status" aria-live="polite"></div></form>' +
-      '<div id="inbox-queue" class="queue-note" hidden></div></section>' +
-    '<section id="recent-section" class="lower-section"><div class="recent-buttons">' +
-      '<button id="toggle-logs" type="button" aria-expanded="false" aria-controls="recent-logs">Recent inbox entries</button></div>' +
-      '<div id="recent-logs" aria-live="polite" hidden></div></section>' +
+    '<section id="today-tasks" class="task-list" aria-label="Daily plan"><div id="focus"></div></section>' +
+    '<section id="day-calendar" aria-label="Calendar" hidden></section>' +
+    '<nav class="plan-footer" aria-label="More planning"><button id="plan-tomorrow" type="button" class="link-btn" hidden>Tomorrow</button>' +
+    '<a href="https://app.todoist.com/app/today" target="_blank" rel="noopener">All tasks in Todoist</a></nav>' +
     '</div>';
 }
 
@@ -1902,29 +1926,10 @@ function buildToday() {
   $('today-settings').onclick = () => openSettings();
   $('pair-today').onclick = () => openSettings('pair');
   $('refresh').onclick = () => spin($('refresh'), refreshToday);
-  $('toggle').onclick = () => {
-    const showing = $('optional').hidden;
-    $('optional').hidden = !showing;
-    $('toggle').textContent = showing ? 'Hide other tasks' : otherLabel();
-    $('toggle').setAttribute('aria-expanded', String(showing));
-  };
-  $('toggle-logs').onclick = () => {
-    const open = $('recent-logs').hidden;
-    $('recent-logs').hidden = !open;
-    $('toggle-logs').setAttribute('aria-expanded', String(open));
-    if (open) loadRecentLogs();
-  };
-  $('log-form').onsubmit = saveInbox;
   $('previous-day').onclick = () => browseDay(-1);
   $('next-day').onclick = () => browseDay(1);
+  $('plan-tomorrow').onclick = () => browseDay(1);
   $('back-to-today').onclick = () => { T.choice = 'today'; T.manual = false; loadDay(true); };
-  $('log-text').addEventListener('keydown', (event) => {
-    if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.isComposing || event.keyCode === 229) return;
-    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return;
-    event.preventDefault();
-    if (event.repeat) return;
-    $('log-form').requestSubmit();
-  });
 }
 
 function todayEnter() {
@@ -1933,14 +1938,13 @@ function todayEnter() {
   $('pair-prompt').hidden = paired;
   $('today-body').hidden = !paired;
   if (!paired) { $('date').textContent = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' }); return; }
-  if (!T.loadedDate || Date.now() - T.lastLoad > 120000) loadDay(false);
-  else loadTomorrow();
-  renderInboxQueue(); inboxFlush();
+  if (!T.loading && (!T.loadedDate || Date.now() - T.lastLoad > 120000)) loadDay(false);
+  inboxFlush();
 }
 
 function refreshToday() {
   T.lastLoad = 0;
-  return Promise.all([loadDay(false), $('recent-logs').hidden ? null : loadRecentLogs(), inboxFlush()]);
+  return Promise.all([loadDay(false), inboxFlush()]);
 }
 
 let messageTimer = null;
@@ -2046,12 +2050,16 @@ function renderUpkeep() {
 async function loadDay(clear) {
   const request = ++T.req;
   const choice = T.choice;
+  T.loading = true;
   const usesCache = choice === null || choice === 'today';
-  const tomorrowSaved = LS.get('cache.tomorrow', null);
-  const saved = usesCache ? LS.get('cache.day', null) : (tomorrowSaved && tomorrowSaved.result && tomorrowSaved.result.date === choice ? tomorrowSaved : null);
+  const manualSaved = LS.get('cache.planSelected', null);
+  const saved = usesCache ? LS.get('cache.planDay', null) : (manualSaved && manualSaved.result && manualSaved.result.date === choice ? manualSaved : null);
+  const previousDate = T.loadedDate, previousManual = T.manual;
   if (clear) {
-    $('focus').replaceChildren(); $('extra').replaceChildren();
+    T.loadedDate = '';
+    $('focus').replaceChildren();
     $('day-calendar').hidden = true; $('day-notes').hidden = true;
+    $('plan-tomorrow').hidden = true;
   }
   if (saved && saved.result && (!usesCache || saved.result.workingDay === londonWorkingDay(T.rolloverMinutes)) && (clear || !T.loadedDate)) {
     try { renderDay(saved.result); } catch (e) {}
@@ -2067,17 +2075,27 @@ async function loadDay(clear) {
     if (request !== T.req) return;
     renderDay(res);
     T.lastLoad = Date.now();
-    if (usesCache && !res.manualSelection) LS.set('cache.day', { at: Date.now(), result: res });
+    if (usesCache && !res.manualSelection) LS.set('cache.planDay', { at: T.lastLoad, result: res });
+    else if (!usesCache) LS.set('cache.planSelected', { at: T.lastLoad, result: res });
     $('stale').textContent = '';
     message('');
-    loadCarryOver();
-    loadTomorrow();
+    if (!T.manual) loadCarryOver();
   } catch (e) {
     if (request !== T.req) return;
+    if (clear && !T.loadedDate && previousDate) {
+      T.loadedDate = previousDate; T.choice = previousManual ? previousDate : null; T.manual = previousManual;
+      $('day-calendar').hidden = !($('day-calendar').childElementCount);
+      $('day-notes').hidden = !($('day-notes').textContent);
+      $('plan-tomorrow').hidden = T.manual;
+      $('back-to-today').hidden = !T.manual;
+      renderTasks();
+    }
     $('previous-day').disabled = !T.loadedDate; $('next-day').disabled = !T.loadedDate;
     $('stale').textContent = T.loadedDate ? 'Couldn’t refresh · showing the last copy' : '';
     message((T.loadedDate ? '' : 'Cannot load day: ') + (T.loadedDate ? '' : e.message));
     if (T.loadedDate && Conn.paired()) toast('Couldn’t refresh: ' + e.message);
+  } finally {
+    if (request === T.req) T.loading = false;
   }
 }
 
@@ -2088,58 +2106,38 @@ function renderDay(res) {
   T.loadedDate = res.date;
   T.rolloverMinutes = Number.isFinite(res.rolloverMinutes) ? res.rolloverMinutes : 40;
   const working = res.workingDay || res.date;
+  if (T.workingDay !== working) { T.carryDone.clear(); T.workingDay = working; }
   T.manual = Boolean(res.manualSelection);
   $('day-title').textContent = res.date === working ? 'Today' : res.date === shiftDay(working, 1) ? 'Tomorrow' :
     res.date === shiftDay(working, -1) ? 'Yesterday' : date.toLocaleDateString('en-GB', { weekday: 'long' });
   $('back-to-today').hidden = !T.manual && res.date === working;
   $('previous-day').disabled = false; $('next-day').disabled = false;
-  T.tasks = res.tasks || [];
+  T.tasks = Array.isArray(res.tasks) ? res.tasks : [];
+  T.tasksError = res.tasksError || '';
+  const parsed = readDayPlan(res.notes, res.date);
+  T.plan = parsed.plan;
   renderTasks();
-  // v93 (Ru, 20 Nov): no suggested schedule and no advice box. The box keeps only Ru's own lines and at most two
-  // untimed bullets (the nightly plan now writes 0-2 heads-ups, e.g. weather; Brief 11). Timed bullets are dropped.
-  const plan = splitTimedPlanNotes(res.notes);
-  const lines = plan.notes.split(/\r\n|\n|\r/).map((l) => l.trim()).filter(Boolean);
-  const own = lines.filter((l) => !/^•/.test(l)), heads = lines.filter((l) => /^•/.test(l)).slice(0, 2);
-  $('day-notes').textContent = own.concat(heads).join('\n');
-  $('day-notes').hidden = !(own.length || heads.length) || Boolean(res.notesError);
+  $('day-notes').textContent = parsed.plain;
+  $('day-notes').hidden = !parsed.plain || Boolean(res.notesError);
   $('extras-status').textContent = res.notesError || '';
-  renderDayCalendar(res.calendar || [], res.calendarError || '', []);
-  if (res.tasksError) $('focus').textContent = res.tasksError;
+  $('plan-tomorrow').hidden = T.manual || res.date !== working;
+  renderDayCalendar(res.calendar || [], res.calendarError || '');
 }
 
-function splitTimedPlanNotes(value) {
-  const original = String(value || '');
-  try {
-    const lines = original.split(/(\r\n|\n|\r)/), remaining = [], suggestions = [];
-    const minutes = (time) => {
-      const [hour, minute] = time.split(':').map(Number);
-      return hour >= 0 && hour < 24 && minute >= 0 && minute < 60 ? hour * 60 + minute : null;
-    };
-    for (let i = 0; i < lines.length; i += 2) {
-      const line = lines[i], newline = lines[i + 1] || '';
-      const match = line.match(/^•\s*(\d{1,2}:\d{2})(?:\s*[–-]\s*(\d{1,2}:\d{2}))?\s+(.+)$/);
-      if (match && match[3].trim() && minutes(match[1]) !== null && (!match[2] || minutes(match[2]) !== null)) {
-        suggestions.push({ time: match[1] + (match[2] ? '–' + match[2] : ''), title: match[3], start: minutes(match[1]) });
-      } else remaining.push(line + newline);
-    }
-    return { notes: remaining.join(''), suggestions };
-  } catch (e) { return { notes: original, suggestions: [] }; }
-}
-
-function renderDayCalendar(entries, error, suggestions) {
+function renderDayCalendar(entries, error) {
   const panel = $('day-calendar');
   panel.replaceChildren();
   const items = entries.map((event, index) => {
     const time = String(event.time || '');
     const match = time.match(/(\d{1,2}):(\d{2})/);
     const start = /^All day\b/i.test(time) ? -1 : /^Continues\b/i.test(time) ? 0 : match ? Number(match[1]) * 60 + Number(match[2]) : Infinity;
-    return Object.assign({}, event, { start, suggestion: false, index });
-  }).concat((suggestions || []).map((item, index) => Object.assign({}, item, { suggestion: true, index })));
-  items.sort((a, b) => a.start - b.start || Number(a.suggestion) - Number(b.suggestion) || a.index - b.index);
+    return Object.assign({}, event, { start, index });
+  });
+  items.sort((a, b) => a.start - b.start || a.index - b.index);
   panel.hidden = !items.length && !error;
   if (error) { const w = document.createElement('p'); w.className = 'status'; w.textContent = error; panel.appendChild(w); }
   items.forEach((event) => {
-    const row = document.createElement('div'); row.className = 'selected-calendar-row' + (event.suggestion ? ' plan-suggestion' : '');
+    const row = document.createElement('div'); row.className = 'selected-calendar-row';
     const time = document.createElement('span'); time.className = 'ahead-time'; time.textContent = event.time;
     const content = document.createElement('div');
     const title = document.createElement('div'); title.textContent = event.title; content.appendChild(title);
@@ -2155,6 +2153,7 @@ function completeTodoist(id, check, row, after) {
   if (isCompleting(id)) return;
   row = row || (check.closest && check.closest('.ahead-row'));
   if (row) row.classList.add('done');
+  check.disabled = true;
   // The celebration shows straight away with an Undo button; the completion is sent to Todoist when
   // the window closes (or after 2 minutes if it's left open).
   const send = () => { if (!pendingDone[id]) return; clearTimeout(pendingDone[id].t); delete pendingDone[id]; completeTodoistNow(id, check, row, after); };
@@ -2173,12 +2172,13 @@ async function completeTodoistNow(id, check, row, after) {
   message('Saving completion…');
   try {
     await dash('completeTask', [id]);
-    T.req++;                                   // ignore any older day response still in flight
     T.completing.delete(id);
     T.tasks = T.tasks.filter((t) => t.id !== id);
     T.carryDone.add(id);
-    const saved = LS.get('cache.day', null);
-    if (saved && saved.result) { saved.result.tasks = (saved.result.tasks || []).filter((t) => t.id !== id); LS.set('cache.day', saved); }
+    ['cache.planDay', 'cache.planSelected'].forEach((key) => {
+      const saved = LS.get(key, null);
+      if (saved && saved.result) { saved.result.tasks = (saved.result.tasks || []).filter((t) => t.id !== id); LS.set(key, saved); }
+    });
     if (T.built) renderTasks();
     if (after) after();
     if ($('next-days') && after !== loadNextFewDays && T.aheadAt) loadNextFewDays();
@@ -2191,12 +2191,11 @@ async function completeTodoistNow(id, check, row, after) {
   }
 }
 
-function taskRow(task) {
+function taskRow(task, showDescription = true) {
   const row = document.createElement('div');
   row.className = 'task';
   const check = document.createElement('input');
   check.type = 'checkbox';
-  check.id = 'task-' + task.id;
   check.setAttribute('aria-label', 'Complete ' + task.name);
   check.disabled = T.completing.has(task.id);
   check.checked = isCompleting(task.id);
@@ -2208,7 +2207,7 @@ function taskRow(task) {
   name.appendChild(linkified(task.name));
   // v76: no "from Tue" tag on unfinished tasks from earlier days (it made low-stakes tasks feel late).
   label.appendChild(name);
-  if (task.description) {
+  if (showDescription && task.description) {
     const desc = document.createElement('div');
     desc.className = 'sub';
     desc.appendChild(linkified(task.description.slice(0, 300)));
@@ -2216,7 +2215,8 @@ function taskRow(task) {
   }
   const duration = document.createElement('span');
   duration.className = 'duration';
-  duration.textContent = task.duration ? task.duration + ' min' : '';
+  duration.textContent = taskDeadline(task) ? 'Due ' + keyToDate(task.deadline).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) :
+    task.duration ? task.duration + ' min' : '';
   check.onchange = () => { if (check.checked) completeTodoist(task.id, check, row); };
   row.append(check, label, duration);
   return row;
@@ -2229,74 +2229,271 @@ function carriedTasks() {
   return T.carry.filter((t) => !have.has(t.id) && !T.carryDone.has(t.id));
 }
 async function loadCarryOver() {
-  if (!Conn.paired() || T.manual) return;
+  if (!Conn.paired() || T.manual || T.carryLoading) return;
   const saved = LS.get('cache.carry', null);
-  if (saved && !T.carry) { T.carry = saved.tasks; T.prio = saved.prio || {}; renderTasks(); }
+  if (saved && !T.carry) { T.carry = saved.tasks; T.prio = saved.prio || {}; renderTasksSoft(); }
+  T.carryLoading = true;
   try {
     const res = await dash('getCarryOver', []);
     T.carry = (res && res.tasks) || [];
     T.prio = (res && res.prio) || {};
     LS.set('cache.carry', { at: Date.now(), tasks: T.carry, prio: T.prio });
-    renderTasks();
-  } catch (e) {}
+    renderTasksSoft();
+  } catch (e) {} finally { T.carryLoading = false; }
 }
 
-/* v93 (Ru, 20 Nov: "I can't clearly see what important projects I have to do today and tomorrow"):
-   Priority = Todoist P1 (red flag; priority 4 in Todoist's data), Important = P2 and P3 (P2 first), and everything
-   else, optional or not, folds under "Other tasks (n)". Priorities come with getDashboardDay and getCarryOver. */
+/* The nightly plan lives on the day's existing notes row. Todoist remains the source
+   for task completion. Plan state is keyed by date and action, independently of rewrites. */
+const PLAN_LINE = /^•\s*00:00\s+\[plan v1\]\s*/;
+function readDayPlan(notes, date) {
+  const lines = String(notes || '').split(/\r\n|\n|\r/);
+  const own = [], heads = [];
+  let plan = null;
+  for (const line of lines) {
+    if (PLAN_LINE.test(line)) {
+      try {
+        const value = JSON.parse(line.replace(PLAN_LINE, ''));
+        if (value && value.date === date && Array.isArray(value.blocks)) plan = value;
+      } catch (e) { /* The live tasks are the fallback for a malformed plan. */ }
+    } else if (!/^•\s*\d{1,2}:\d{2}\b/.test(line) && line.trim()) {
+      (line.trimStart().startsWith('•') ? heads : own).push(line.trim());
+    }
+  }
+  return { plain: own.concat(heads.slice(0, 2)).join('\n'), plan };
+}
+
+function dayActions() {
+  const tasks = T.tasks.concat(carriedTasks()).filter((t) => !T.carryDone.has(String(t.id)));
+  const byId = new Map(tasks.map((t) => [String(t.id), t]));
+  const used = new Set(), actionKeys = new Set();
+  const optional = [];
+  const fallbackAction = (task) => ({
+    key: 'task:' + task.id, task, mode: 'task', label: task.name, minutes: task.duration
+  });
+  const planAction = (value) => {
+    if (!value || typeof value.id !== 'string' || !/^[\w-]{1,80}$/.test(value.id)) return null;
+    const taskId = typeof value.taskId === 'string' ? value.taskId : '';
+    const task = taskId ? byId.get(taskId) : null;
+    const mode = value.mode;
+    if (taskId ? !task || used.has(taskId) || !['task', 'slice'].includes(mode) : mode !== 'local') return null;
+    const label = typeof value.label === 'string' ? value.label.trim().slice(0, 160) : '';
+    const key = mode === 'task' ? 'task:' + taskId : mode + ':' + taskId + ':' + value.id;
+    if (!label || actionKeys.has(key)) return null;
+    actionKeys.add(key);
+    if (task) used.add(taskId);
+    return { key, task, mode, label, minutes: Number.isInteger(value.minutes) && value.minutes > 0 && value.minutes <= 600 ? value.minutes : null,
+      note: typeof value.note === 'string' ? value.note.trim().slice(0, 180) : '' };
+  };
+  const plan = T.plan;
+  const blocks = [];
+  if (plan) {
+    plan.blocks.slice(0, 6).forEach((block) => {
+      if (!block || !Array.isArray(block.actions)) return;
+      const actions = [];
+      block.actions.slice(0, 6).forEach((value) => {
+        const action = planAction(value);
+        if (!action) return;
+        if (action.task && action.task.optional && !taskDeadline(action.task)) optional.push(action);
+        else actions.push(action);
+      });
+      if (actions.length) blocks.push({ title: typeof block.title === 'string' ? block.title.trim().slice(0, 60) : '',
+        window: typeof block.window === 'string' ? block.window.trim().slice(0, 45) : '', actions });
+    });
+    if (Array.isArray(plan.optional)) plan.optional.slice(0, 6).forEach((value) => {
+      const action = planAction(value);
+      if (!action) return;
+      if (action.task && taskDeadline(action.task)) blocks.push({ title: '', actions: [action] });
+      else optional.push(action);
+    });
+  }
+  const unplaced = tasks.filter((task) => !used.has(String(task.id))).sort((a, b) =>
+    Number(Boolean(taskDeadline(b))) - Number(Boolean(taskDeadline(a))) || taskPrio(b) - taskPrio(a));
+  if (!plan) {
+    const core = unplaced.filter((t) => !t.optional || taskDeadline(t)).slice(0, 5);
+    if (core.length) blocks.push({ title: 'Up next', actions: core.map(fallbackAction) });
+  }
+  unplaced.filter((t) => t.optional && !taskDeadline(t)).slice(0, Math.max(0, 3 - optional.length))
+    .forEach((t) => optional.push(fallbackAction(t)));
+  return { blocks, optional, tasks };
+}
+
+function taskDeadline(task) {
+  const date = task && task.deadline;
+  return typeof date === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(date) && date <= T.loadedDate ? date : '';
+}
+function planState() { return (LS.get('todayPlanState', {}) || {})[T.loadedDate] || {}; }
+function updatePlanState(date, key, value) {
+  const stored = LS.get('todayPlanState', {}) || {}, day = stored[date] || {};
+  if (value) day[key] = value;
+  else delete day[key];
+  stored[date] = day;
+  Object.keys(stored).sort().slice(0, -35).forEach((old) => delete stored[old]);
+  LS.set('todayPlanState', stored);
+  if (T.loadedDate === date) renderTasks();
+}
+
+function changePlanAction(action, change, text) {
+  const date = T.loadedDate, previous = planState()[action.key] || null;
+  const next = Object.assign({ label: action.label }, previous, change);
+  updatePlanState(date, action.key, next);
+  if (text) toast(text, () => {
+    const current = (LS.get('todayPlanState', {})[date] || {})[action.key] || null;
+    if (JSON.stringify(current) === JSON.stringify(next)) updatePlanState(date, action.key, previous);
+  });
+}
+
+function planText(tag, css, text) {
+  const element = document.createElement(tag);
+  if (css) element.className = css;
+  element.textContent = text;
+  return element;
+}
+function planButton(label, run) {
+  const button = planText('button', 'link-btn', label);
+  button.type = 'button';
+  button.onclick = run;
+  return button;
+}
+function planDisclosure(label, css, open) {
+  const details = document.createElement('details');
+  details.className = css;
+  details.open = Boolean(open);
+  details.appendChild(planText('summary', '', label));
+  return details;
+}
+
+function planActionRow(action, state, focused) {
+  const row = document.createElement('div');
+  row.className = 'plan-action';
+  const name = planText('div', 'plan-name', action.label);
+  const detail = [action.minutes ? action.minutes + ' min' : '', state.minutes ? state.minutes + ' min logged' : '',
+    action.task && action.task.deadline && /^\d{4}-\d{2}-\d{2}$/.test(action.task.deadline) ? 'Deadline ' + keyToDate(action.task.deadline).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : '', action.note].filter(Boolean);
+  row.appendChild(name);
+  if (detail.length) row.appendChild(planText('div', 'sub', detail.join(' · ')));
+  const controls = document.createElement('div');
+  controls.className = 'plan-controls';
+  if (action.mode === 'task') {
+    const button = planButton('Complete task', () => completeTodoist(String(action.task.id), button, row, null));
+    button.setAttribute('aria-label', 'Complete task: ' + action.label);
+    button.disabled = isCompleting(String(action.task.id));
+    controls.appendChild(button);
+  } else {
+    controls.appendChild(planButton(action.mode === 'slice' ? 'Finish this step' : 'Done', () =>
+      changePlanAction(action, { status: 'done' }, 'Done for today')));
+  }
+  if (!taskDeadline(action.task) || action.mode === 'slice') controls.appendChild(planButton('Defer', () =>
+    changePlanAction(action, { status: 'deferred' }, 'Deferred for today')));
+  if (focused && action.mode === 'slice') {
+    const progress = planDisclosure('Log progress', 'plan-progress', false);
+    const form = document.createElement('form');
+    const minutes = document.createElement('input');
+    minutes.type = 'number'; minutes.min = '1'; minutes.max = '600'; minutes.required = true;
+    minutes.placeholder = 'Minutes'; minutes.setAttribute('aria-label', 'Minutes worked');
+    const save = planText('button', 'link-btn', 'Save progress');
+    save.type = 'submit';
+    form.onsubmit = (event) => {
+      event.preventDefault();
+      const value = Number(minutes.value);
+      if (Number.isInteger(value) && value > 0 && value <= 600) changePlanAction(action, { minutes: (planState()[action.key]?.minutes || 0) + value }, 'Progress logged');
+    };
+    form.append(minutes, save); progress.appendChild(form); controls.appendChild(progress);
+  }
+  row.appendChild(controls);
+  return row;
+}
+
 const taskPrio = (t) => Number(t.priority || (T.prio && T.prio[t.id]) || 1);
-const isTop = (t) => taskPrio(t) === 4;
-const otherLabel = () => 'Other tasks' + (T.otherN ? ' (' + T.otherN + ')' : '');
+function renderTasksSoft() {
+  if (!document.activeElement || !document.activeElement.matches('.plan-progress input')) renderTasks();
+}
 function renderTasks() {
-  $('focus').replaceChildren(); $('extra').replaceChildren();
-  const all = T.tasks.concat(carriedTasks());
-  const head = (txt) => { const h = document.createElement('h2'); h.className = 'task-tier'; h.textContent = txt; return h; };
-  const byPrio = (list) => list.map((t, i) => [t, i]).sort((a, b) => taskPrio(b[0]) - taskPrio(a[0]) || a[1] - b[1]).map((x) => x[0]);
-  const top = all.filter(isTop), important = byPrio(all.filter((t) => taskPrio(t) === 3 || taskPrio(t) === 2));
-  const other = all.filter((t) => taskPrio(t) < 2);
-  if (top.length) { $('focus').appendChild(head('Priority')); top.forEach((t) => $('focus').appendChild(taskRow(t))); }
-  if (important.length) { $('focus').appendChild(head('Important')); important.forEach((t) => $('focus').appendChild(taskRow(t))); }
-  if (!top.length && !important.length) { const p = document.createElement('p'); p.className = 'muted calm'; p.textContent = other.length ? 'Nothing flagged for today.' : 'Nothing selected for this day.'; $('focus').appendChild(p); }
-  other.forEach((t) => $('extra').appendChild(taskRow(t)));
-  T.otherN = other.length;
-  const tg = $('toggle');
-  if (tg) { tg.hidden = !other.length; if ($('optional').hidden) tg.textContent = otherLabel(); }
-}
+  const target = $('focus');
+  if (!target || !T.loadedDate) return;
+  const open = new Set(Array.from(target.querySelectorAll('details[open][data-plan-fold]'), (details) => details.dataset.planFold));
+  const activeElement = document.activeElement;
+  const wasView = target.contains(activeElement) && activeElement.closest('[data-plan-fold="view"]');
+  const wasPlanAction = target.contains(activeElement) && activeElement.closest('.plan-action');
+  const fragment = document.createDocumentFragment();
+  const { blocks, optional, tasks } = dayActions(), state = planState();
+  const layout = LS.get('todayPlanView', 'blocks') === 'focus' ? 'focus' : 'blocks';
+  const toolbar = document.createElement('div');
+  toolbar.className = 'plan-toolbar';
+  toolbar.appendChild(planText('h2', 'task-tier', 'Plan'));
+  const views = planDisclosure('View', 'plan-views', open.has('view'));
+  views.dataset.planFold = 'view';
+  [['blocks', 'Blocks'], ['focus', 'Focus']].forEach(([key, label]) => {
+    const button = planButton(label, () => { LS.set('todayPlanView', key); renderTasks(); });
+    button.setAttribute('aria-pressed', String(key === layout));
+    views.appendChild(button);
+  });
+  toolbar.appendChild(views); fragment.appendChild(toolbar);
 
-/* v93: Tomorrow, under today's tasks: its calendar and its P1-P3 tasks, nothing else. One getDashboardDay call for
-   tomorrow, kept for 30 minutes. Only on the normal Today view. */
-async function loadTomorrow() {
-  const el = $('tomorrow');
-  if (!el || !Conn.paired()) return;
-  const working = londonWorkingDay(T.rolloverMinutes);
-  if (T.manual || T.loadedDate !== working) { el.hidden = true; return; }
-  const tomorrow = shiftDay(working, 1);
-  const saved = LS.get('cache.tomorrow', null);
-  const fresh = saved && saved.result && saved.result.date === tomorrow;
-  if (fresh) renderTomorrow(saved.result);
-  if (fresh && Date.now() - saved.at < 30 * 60000) return;
-  try {
-    const result = await dash('getDashboardDay', [tomorrow]);
-    LS.set('cache.tomorrow', { at: Date.now(), result });
-    if (T.loadedDate === working && !T.manual) renderTomorrow(result);
-  } catch (e) {}
-}
-function renderTomorrow(res) {
-  const el = $('tomorrow');
-  if (!el) return;
-  const ev = (res.calendar || []).filter((e) => e && e.title);
-  const tasks = (res.tasks || []).filter((t) => taskPrio(t) >= 2).map((t, i) => [t, i]).sort((a, b) => taskPrio(b[0]) - taskPrio(a[0]) || a[1] - b[1]).map((x) => x[0]);
-  const flag = (t) => (taskPrio(t) === 4 ? '<span class="tm-flag" aria-label="Priority">P1</span>' : '');
-  el.innerHTML = '<h2 class="task-tier">Tomorrow</h2>' +
-    (ev.length || tasks.length ? '<ul class="tm-list">' +
-      ev.map((e) => '<li><span class="tm-time">' + esc(String(e.time || '').replace(/\s*–\s*/, '–')) + '</span><span>' + esc(e.title) + '</span></li>').join('') +
-      tasks.map((t) => '<li><span class="tm-time">' + flag(t) + '</span><span>' + esc(t.name) + '</span></li>').join('') + '</ul>'
-      : '<p class="muted calm">Nothing fixed or flagged.</p>');
-  el.hidden = false;
+  const active = (action) => !(state[action.key] && state[action.key].status);
+  const visible = new Set();
+  const addAction = (parent, action, focused) => {
+    if (action.task) visible.add(String(action.task.id));
+    parent.appendChild(planActionRow(action, state[action.key] || {}, focused));
+  };
+  const upcoming = [].concat(...blocks.map((block) => block.actions.filter(active)));
+  if (T.tasksError) fragment.appendChild(planText('p', 'status', T.tasksError));
+  if (!upcoming.length && !T.tasksError) fragment.appendChild(planText('p', 'muted calm', 'No more planned steps.'));
+  if (layout === 'focus' && upcoming.length) {
+    const card = document.createElement('div'); card.className = 'plan-block';
+    const block = blocks.find((item) => item.actions.includes(upcoming[0]));
+    if (block.title) card.appendChild(planText('h3', 'task-tier', block.title));
+    addAction(card, upcoming[0], true);
+    fragment.appendChild(card);
+  }
+  if (layout === 'blocks') blocks.forEach((block) => {
+    const actions = block.actions.filter(active);
+    if (!actions.length) return;
+    const card = document.createElement('div'); card.className = 'plan-block';
+    if (block.title) card.appendChild(planText('h3', 'task-tier', block.title + (block.window ? ' · ' + block.window : '')));
+    actions.forEach((action) => addAction(card, action, false)); fragment.appendChild(card);
+  });
+
+  const deadlines = tasks.filter((task) => taskDeadline(task) && !visible.has(String(task.id)));
+  if (deadlines.length) {
+    const section = document.createElement('section'); section.className = 'plan-deadlines';
+    section.appendChild(planText('h3', 'task-tier', 'Deadlines'));
+    deadlines.forEach((task) => section.appendChild(taskRow(task, false)));
+    fragment.appendChild(section);
+  }
+  const extras = optional.filter(active);
+  if (extras.length) {
+    const section = planDisclosure('If there’s time', 'plan-fold', open.has('optional'));
+    section.dataset.planFold = 'optional';
+    extras.forEach((action) => addAction(section, action, false));
+    fragment.appendChild(section);
+  }
+  [['done', 'Done today'], ['deferred', 'Deferred']].forEach(([status, title]) => {
+    const entries = Object.entries(state).filter(([, item]) => item.status === status);
+    if (!entries.length) return;
+    const section = planDisclosure(title, 'plan-fold', open.has(status)); section.dataset.planFold = status;
+    entries.forEach(([key, item]) => {
+      const row = planText('div', 'plan-restored', item.label);
+      const date = T.loadedDate;
+      row.appendChild(planButton('Restore', () => updatePlanState(date, key, Object.assign({}, item, { status: '' }))));
+      section.appendChild(row);
+    });
+    fragment.appendChild(section);
+  });
+  if (tasks.length) {
+    const all = planDisclosure('All tasks', 'plan-fold', open.has('all'));
+    all.dataset.planFold = 'all';
+    if (all.open) tasks.forEach((task) => all.appendChild(taskRow(task)));
+    else all.addEventListener('toggle', () => {
+      if (all.open && all.childElementCount === 1) tasks.forEach((task) => all.appendChild(taskRow(task)));
+    });
+    fragment.appendChild(all);
+  }
+  target.replaceChildren(fragment);
+  if (wasView) views.querySelector('[aria-pressed="true"]').focus({ preventScroll: true });
+  else if (wasPlanAction) (target.querySelector('.plan-action button:not(:disabled)') || views.firstElementChild).focus({ preventScroll: true });
 }
 
 setInterval(() => {
-  if (view !== 'today' || !T.loadedDate || T.manual || !Conn.paired()) return;
+  if (view !== 'today' || T.loading || !T.loadedDate || T.manual || !Conn.paired()) return;
   if (londonWorkingDay(T.rolloverMinutes) !== T.loadedDate) { T.choice = null; loadDay(true); }
 }, 60000);
 
@@ -2304,37 +2501,18 @@ setInterval(() => {
 /* Inbox: saved on the phone first, then sent (safe to retry: the entry ID stops duplicates). */
 let inboxQueue = LS.get('inboxQueue', []);
 let inboxSending = false;
-function renderInboxQueue() {
-  const el = $('inbox-queue');
-  if (!el) return;
-  el.hidden = !inboxQueue.length;
-  el.innerHTML = inboxQueue.length ? '<span>' + inboxQueue.length + ' inbox entr' + (inboxQueue.length === 1 ? 'y' : 'ies') + ' saved on this device, waiting to send</span><button type="button" class="link-btn" id="inbox-send">Send now</button>' : '';
-  if (inboxQueue.length) $('inbox-send').onclick = () => inboxFlush(true);
-}
-function queueInbox(text, origin) {
-  inboxQueue.push({ text, id: 'log_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2), origin: origin || 'today' });
+function queueInbox(text) {
+  inboxQueue.push({ text, id: 'log_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2) });
   LS.set('inboxQueue', inboxQueue);
-  renderInboxQueue();
-}
-function saveInbox(event) {
-  event.preventDefault();
-  const text = $('log-text').value;
-  if (!text.trim()) { $('log-status').textContent = 'Enter something to save.'; return; }
-  queueInbox(text, 'today');
-  $('log-text').value = '';
-  $('log-status').textContent = navigator.onLine ? 'Sending…' : 'Saved on this device · will send when online.';
-  renderInboxQueue();
-  inboxFlush(true);
 }
 async function inboxFlush(manual) {
   if (inboxSending || !inboxQueue.length || !Conn.paired()) return;
   if (!navigator.onLine) {
-    if (manual && $('log-status')) $('log-status').textContent = 'Saved on this device · will send when online.';
     if (manual) setLogInboxStatus('Waiting to send (' + inboxQueue.length + ')');
     return;
   }
   inboxSending = true;
-  let sent = 0, problem = '', logSent = 0, logProblem = '';
+  let sent = 0, problem = '';
   try {
     while (inboxQueue.length) {
       const item = inboxQueue[0];
@@ -2342,40 +2520,26 @@ async function inboxFlush(manual) {
         const res = await dash('saveDashboardLog', [item.text, item.id]);
         if (!res || !res.success) throw new Error('Unexpected server response');
         inboxQueue.shift();
-        if (item.origin === 'log') logSent++; else sent++;
+        sent++;
         LS.set('inboxQueue', inboxQueue);
       } catch (e) {
-        if (!e.permanent) {
-          problem = 'Saved on this device · couldn’t reach Google yet. It will retry.';
-          logProblem = 'Waiting to send (' + inboxQueue.length + ')';
-          break;
-        }
-        inboxQueue.shift();
-        LS.set('inboxQueue', inboxQueue);
-        if (item.origin === 'log') {
-          if (!S.inboxText.trim()) { S.inboxText = item.text; const box = $('log-inbox-text'); if (box) box.value = item.text; }
-          logProblem = 'Not sent: ' + e.message;
+        if (e.permanent && !S.inboxText.trim()) {
+          S.inboxText = item.text;
+          LS.set('unsentInboxDraft', item.text);
+          const box = $('log-inbox-text'); if (box) box.value = item.text;
+          inboxQueue.shift();
+          problem = 'Not sent: ' + e.message + ' Text saved in Log.';
         } else {
-          if ($('log-text') && !$('log-text').value.trim()) $('log-text').value = item.text;
-          problem = 'Not saved: ' + e.message + ' Your text is back in the box.';
+          problem = e.permanent ? 'An inbox entry needs attention: ' + e.message : 'Waiting to send (' + inboxQueue.length + ')';
         }
+        break;
       }
     }
   } finally { inboxSending = false; LS.set('inboxQueue', inboxQueue); }
-  renderInboxQueue();
-  if (logProblem) setLogInboxStatus(logProblem);
-  else if (logSent) setLogInboxStatus('Sent ✓', 4000);
-  if ($('log-status')) {
-    if (problem) $('log-status').textContent = problem;
-    else if (sent) {
-      $('log-status').textContent = 'Added to inbox.';
-      setTimeout(() => { if ($('log-status').textContent === 'Added to inbox.') $('log-status').textContent = ''; }, 4000);
-      if (!$('recent-logs').hidden) loadRecentLogs();
-    }
-  }
+  if (problem) setLogInboxStatus(problem);
+  else if (sent) setLogInboxStatus('Sent ✓', 4000);
 }
 
-/* Tomorrow's plan: from 22:15 until the 00:40 rollover, check whether the nightly plan has been written. */
 /* ---------- bottom panels ---------- */
 function showPanelLoading(panel, text) {
   const loading = document.createElement('span');
@@ -2445,7 +2609,7 @@ function taskActions(id, title, row) {
     try {
       const res = await dash(fn, args);
       toast(done(res));
-      LS.del('cache.day'); T.lastLoad = 0;
+      LS.del('cache.planDay'); T.lastLoad = 0;
       loadAhead();
     } catch (e) {
       btn.disabled = false; btn.textContent = label;
@@ -2629,7 +2793,7 @@ function loadMoney() {
 const minuteTime = (value) => String(value || '').replace(/(\d{1,2}:\d{2}):\d{2}(?:\.\d+)?/g, '$1');
 
 function loadRecentLogs(panelId) {
-  const id = panelId || 'recent-logs';
+  const id = panelId;
   const list = $(id);
   if (!list) return;
   return panelLoad('getRecentInboxLogs', id, (rows) => {
@@ -4236,19 +4400,22 @@ document.addEventListener('submit', (ev) => {
 });
 
 window.addEventListener('online', () => { logFlush(); inboxFlush(); });
+window.addEventListener('storage', (event) => {
+  if (view === 'today' && (event.key === 'hl.todayPlanState' || event.key === 'hl.todayPlanView')) renderTasksSoft();
+});
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) return;
   logFlush();
   if (view === 'log') logRenderSoft();
   // v77: coming back to the app refreshes the health data whichever tab is showing (at most once a minute).
-  if (Conn.canLog() && (view === 'log' || view === 'trends') && Date.now() - (cfg.at || 0) > 60000) logRefreshConfig();  // v93: only where it's shown
+  if (Conn.canLog() && (view === 'log' || view === 'trends') && (!logDayReady() || Date.now() - (cfg.at || 0) > 60000)) logRefreshConfig();  // v93: only where it's shown
   inboxFlush();
   // (hidden tabs are never the current view, so nothing below loads for them)
   if ((view === 'ahead' || view === 'money' || view === 'sort') && Conn.paired()) showView(view);
   if (view === 'trends') trendsEnter();
   if (view === 'today' && Conn.paired()) {
     if (T.loadedDate && !T.manual && londonWorkingDay(T.rolloverMinutes) !== T.loadedDate) { T.choice = null; loadDay(true); }
-    else if (Date.now() - T.lastLoad > 120000) loadDay(false);
+    else if (!T.loading && Date.now() - T.lastLoad > 120000) loadDay(false);
   }
 });
 setInterval(() => {
@@ -4259,12 +4426,8 @@ setInterval(() => {
 
 applyTabs();
 showView(openTab());
-// v93: the health data is the heaviest call. When the app opens on Today, Ahead, Sort or Money it waits a few seconds
-// so the day loads first; Log and Health still load it straight away.
-if (Conn.canLog() && (tabOn('log') || tabOn('trends'))) {
-  logFlush();
-  if (view === 'log' || view === 'trends') logRefreshConfig(); else setTimeout(() => { if (Date.now() - (cfg.at || 0) > 60000) logRefreshConfig(); }, 6000);
-}
+if (!SHARE_ID && Conn.canLog()) logFlush();
+if (!SHARE_ID && Conn.paired()) inboxFlush();
 
 if ('serviceWorker' in navigator) {
   let reloaded = false;
@@ -4272,7 +4435,7 @@ if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController || reloaded) return;
     reloaded = true;
-    const busy = Object.keys(pending).length || inboxSending || T.completing.size || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
+    const busy = Object.keys(pending).length || Object.keys(pendingDone).length || inboxSending || T.completing.size || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName));
     if (!busy) location.reload();
   });
   navigator.serviceWorker.register(BASE + 'sw.js', { scope: BASE }).then((reg) => {

@@ -3,6 +3,14 @@
 Newest first. The version shows in Life HQ › Settings › Version (APP_VERSION in app.js, also version.json) and in the service worker cache name (sw.js).
 Older releases (v21–v88) are listed in Drive › _LIFE HQ › History › Life HQ history.
 
+## v101 · 7 Dec 2026 (ChatGPT) · ready for upload
+- Today opens in Blocks. View opens Focus for the next step, with optional work under If there’s time and a quiet Done today when used. Reuses the existing calendar, day notes and Todoist.
+- The existing Claude daily-plan task can publish a dated structured plan in Dashboard Plans column B. An ordinary task can be completed in Todoist, and a project step can log minutes or finish independently. Step state, deferrals and view preference are per device. Missing plans fall back to current tasks.
+- Removed Today’s inbox composer and duplicate history. Log keeps inbox capture and recovers pending entries. Tomorrow is opened on demand.
+- Log loads health data only where needed and coalesces simultaneous config requests. Removed hard-coded fallback medicines and suppressed incomplete sleep questions until that health day’s data arrives. The bedtime prompt has I don’t know and Undo.
+- The matching private dashboard library filters calendars to Ru's primary, Ru and Deadlines, deduplicates accepted events and keeps open Todoist deadlines visible in Today. Use both library files together. The receiver needs only the new library version.
+- Tested with synthetic records for planning, progress, completion, date browsing data, deadlines and shared-calendar exclusion. Production deployment and paired-device verification pending.
+
 ## v100 · 30 Nov 2026 (Claude)
 - Settings moved to the shared Life HQ settings page (plumpavo59.github.io/life-hq/settings.html). The cog on each tab opens it; its back arrow returns to the tab.
 - One theme for every Life HQ page: Auto, Paper, Night or E-ink, saved as lhq.theme. A device's old Light/Dark/Match choice carries over (Light → Paper, Dark → Night).

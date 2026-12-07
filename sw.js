@@ -1,6 +1,6 @@
-/* sw.js v100 · Life HQ service worker: opens instantly from cache, updates in the background.
+/* sw.js v101 · Life HQ service worker: opens instantly from cache, updates in the background.
    Only this site's own files are cached. Requests to Google are never touched. */
-const CACHE = 'life-hq-v100';
+const CACHE = 'life-hq-v101';
 const SHELL = ['./', './index.html', './app.js', './app.css', './manifest.webmanifest', './icon-192.png', './icon-512.png', './apple-touch-icon.png',
   './today/', './today/index.html', './today/manifest.webmanifest', './today/icon-192.png', './today/icon-512.png', './today/apple-touch-icon.png'];
 
@@ -9,13 +9,13 @@ self.addEventListener('install', (e) => {
 });
 
 self.addEventListener('activate', (e) => {
-  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && /^life-hq-v\d+$/.test(k)).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
-  if (e.request.method !== 'GET' || url.origin !== self.location.origin) return;
+  if (e.request.method !== 'GET' || url.origin !== self.location.origin || !url.href.startsWith(self.registration.scope)) return;
   e.respondWith(caches.open(CACHE).then(async (cache) => {
     let key = e.request;
     if (e.request.mode === 'navigate') key = /\/today\/?(index\.html)?$/.test(url.pathname) ? './today/index.html' : './index.html';
