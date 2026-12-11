@@ -1,4 +1,4 @@
-/* app.js v103 · Life HQ phone app (the Dashboard).
+/* app.js v104 · Life HQ phone app (the Dashboard).
    Life HQ phone app: Today (dashboard) and Health log in one page.
    Each Home Screen icon opens on its own tab and is paired separately (iPhone keeps
    each icon's storage apart). Talks only to the Ru - Inbox Receiver script. */
@@ -8,7 +8,7 @@ if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = func
 if (!DocumentFragment.prototype.replaceChildren) DocumentFragment.prototype.replaceChildren = Element.prototype.replaceChildren;
 if (!Object.fromEntries) Object.fromEntries = (it) => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };
 if (!String.prototype.replaceAll) String.prototype.replaceAll = function (a, b) { return this.split(a).join(b); };
-const APP_VERSION = 'v103 · 7 Dec';   // also in version.json and sw.js
+const APP_VERSION = 'v104 · 11 Dec';   // also in version.json and sw.js
 const ROOT = document.documentElement;
 /* v40 share mode: a link ending #share=<receiver id> opens a view-only Health page for one person, who
    unlocks it with their own password (Sharing tab in the health tracker). Nothing can be logged from it. */
@@ -1162,6 +1162,7 @@ function sheetView() {
   const title = { meds: 'Medication', bowel: 'Bowel', food: 'Food', activity: 'Activity', moment: 'Moment', plan: 'Medication plan', edit: 'Edit entry', sleep: S.sleepEdit && S.sleepEdit.mark === 'up' ? 'Out of bed' : 'Into bed', sleeprate: 'Last night’s sleep', stress: 'Stress today' }[S.sheet];
   let body = '', btn = '';
   if (S.sheet === 'meds') {
+    if (S.medAuto && logDayReady()) medPreselect();
     const sup = suppList();
     const n = S.meds.length + (S.suppOn && S.supps.length ? 1 : 0);
     btn = '<button type="button" class="log" data-act="meds"' + (n ? '' : ' disabled') + '>' + (n ? 'Log ' + n : 'Log') + '</button>';
@@ -1177,7 +1178,9 @@ function sheetView() {
     const dueHtml = due.map(chip).join('') + (suppDone ? '' : suppChip), doneHtml = done.map(chip).join('') + (suppDone ? suppChip : '');
     body = '<div class="chips med-groups">' + (dueHtml ? head('Still to take today') + dueHtml : '') + (doneHtml ? head('Done today') + doneHtml : '') +
       (asNeededMeds.length ? head('As needed') + asNeededMeds.map(chip).join('') : '') +
-      '<button type="button" class="chip other" data-act="other-med">Other…</button></div>' + doseRows() + suppRow() + historyView();
+      '<button type="button" class="chip other" data-act="other-med">Other…</button></div>' +
+      (S.medHint && (S.meds.length || S.suppOn) ? '<p class="small med-hint">' + esc(S.medHint) + ' <button type="button" class="link-btn" data-act="meds-clear">Clear</button></p>' : '') +
+      doseRows() + suppRow() + historyView();
     if (!all.length && !sup.length && !logDayReady()) {
       body = '<p class="status" role="status">' + (configRequest || !configFailed ? 'Loading medication list…' : 'Medication list unavailable. Refresh to try again.') + '</p>' + body;
     }
@@ -1266,9 +1269,39 @@ function openSheet(kind) {
   const field = kind === 'food' ? 'food-input' : null;
   if (field) { const proxy = $('focus-proxy'); if (proxy) proxy.focus(); }
   S.sheet = kind; S.sheetFresh = true;
+  S.medAuto = kind === 'meds'; S.medHint = '';
   logRender();
   if (field && $(field)) $(field).focus();
 }
+/* v104 (Ru, 11 Dec: "every morning I'm taking the same pills… a mechanism to automatically select those"): opening
+   Medication preselects what's usually due now, from Log settings › Per day alone (no names in the code):
+   - before 17:00, every daily medicine not yet logged today (the morning pills);
+   - otherwise, 11:00–18:00, the default supplements if they aren't logged yet;
+   - from 18:00 (and overnight), the second dose of anything taken twice a day that's had one dose.
+   A medicine logged once a day is never preselected late, so a missed morning pill isn't suggested at night.
+   Tapping a chip changes the choice as before; Clear empties it. */
+function medPreselect() {
+  S.medAuto = false;
+  if (S.meds.length || S.suppOn) return;
+  const now = new Date(), h = now.getHours(), dayHour = (h + 20) % 24;   // hours since 04:00
+  const routine = logMeds().filter((m) => Number(m.perDay) > 0);
+  const pick = (list, hint) => {
+    list.forEach((m) => { S.meds.push(m.name); if (isDosed(m)) S.doses[m.name] = { s: medOptions(m)[0], n: maxTabs(m) }; });
+    S.medHint = hint;
+  };
+  const untaken = routine.filter((m) => medTakenToday(m) === 0);
+  if (dayHour < 13 && untaken.length) return pick(untaken, 'Your usual morning medicines are selected.');
+  if (h >= 11 && h < 18 && suppList().some((x) => x.def) && !suppDoneToday()) {
+    S.suppOn = true; S.supps = suppList().filter((x) => x.def).map((x) => x.name);
+    S.medHint = 'Your usual supplements are selected.';
+    return;
+  }
+  if (h >= 18 || h < 4) {
+    const second = routine.filter((m) => Number(m.perDay) >= 2 && medTakenToday(m) >= 1 && medTakenToday(m) < Number(m.perDay));
+    if (second.length) pick(second, 'Your evening dose is selected.');
+  }
+}
+
 function closeSheet() {
   if (!S.sheet) return;
   S.sheet = null;
@@ -1277,6 +1310,7 @@ function closeSheet() {
   if (S.barcode && S.barcode.base && S.food.trim() === S.barcode.base) S.food = '';  // v83: a scanned product doesn't linger
   S.bcAmt = null; S.bcGrams = '';
   S.foodPhoto = null; S.barcode = null; S.meds = []; S.doses = {}; S.suppOn = false; S.supps = []; S.bristol = null; S.size = null; S.urgent = false; S.constip = false; S.bpain = '';
+  S.medAuto = false; S.medHint = '';
   S.actType = null; S.actMin = null; S.actEffort = null; S.actMinText = ''; S.moment = [];
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   logRender();
@@ -1630,6 +1664,7 @@ function logAct(el) {
     }
     logRender();
   }
+  else if (act === 'meds-clear') { S.meds = []; S.doses = {}; S.suppOn = false; S.supps = []; S.medHint = ''; logRender(); }
   else if (act === 'supp-toggle') {
     S.suppOn = !S.suppOn;
     S.supps = S.suppOn ? suppList().filter((x) => x.def).map((x) => x.name) : [];
@@ -4240,7 +4275,11 @@ function medsView(today) {
   const taken = Object.keys(d.byDay).filter((k) => d.byDay[k] > 0 && k <= today).sort();
   const firstKey = taken[0] || today;
   // v34: the Log tab's 14-day rows; tap one to open its full calendar below.
-  let html = '<h2 class="tr-h">Medication</h2><div class="tr-medhist">' + historyView('health') + '</div>' + ((cfg.suppPlan || suppList().length) ? patBtn('suppplan', 'Supplements: products and plan') : '');
+  // v104 (backlog question, Ru 8 Nov: opening "What it seems to do" from inside each calendar felt clunky): one button per medicine.
+  const fx = names.filter((n) => Object.keys(data[n].byDay).filter((k) => data[n].byDay[k] > 0 && k <= today).length >= 3);
+  const fxRow = fx.length ? '<div class="tr-fx"><span>What it seems to do</span><div class="tr-chips">' + fx.map((n) =>
+    '<button type="button" class="tr-chip" data-tr="pat" data-v="' + esc('medfx:' + n) + '" aria-haspopup="dialog">' + esc(data[n].supps ? 'Supplements' : n) + '</button>').join('') + '</div></div>' : '';
+  let html = '<h2 class="tr-h">Medication</h2><div class="tr-medhist">' + historyView('health') + '</div>' + fxRow + ((cfg.suppPlan || suppList().length) ? patBtn('suppplan', 'Supplements: products and plan') : '');
   if (!TR.medOpen || !data[TR.medOpen]) return html;
   html += '<div class="tr-medsel"><b>' + esc(cur) + '</b></div>';
   html += calGrid('med-' + cur, cur + ' calendar', firstKey, today, (k) => {

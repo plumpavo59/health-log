@@ -3,6 +3,15 @@
 Newest first. The version shows in Life HQ › Settings › Version (APP_VERSION in app.js, also version.json) and in the service worker cache name (sw.js).
 Older releases (v21–v88) are listed in Drive › _LIFE HQ › History › Life HQ history.
 
+## v104 · 11 Dec 2026 (Claude)
+- Medication preselects what's usually due (Ru: “every morning I'm taking the same pills… a mechanism to automatically select those”), from Log settings › Per day alone:
+  - before 17:00, every daily medicine not yet logged today (your morning pills);
+  - otherwise from 11:00 to 18:00, the default supplements if they aren't logged yet;
+  - from 18:00 and overnight, the second dose of anything taken twice a day.
+  A once-a-day medicine is never preselected late, so a missed morning pill isn't suggested at night. A line says what was selected, with Clear.
+- Health › Medication: a row of buttons, one per medicine, opens “What it seems to do” directly (the 8 Nov question: opening it from inside each calendar felt clunky).
+- Life HQ › health tracker › Log settings (no code): Pregabalin is twice a day (shows 1/2 after the morning dose); order Duloxetine, Omeprazole, Elvanse, Pregabalin, Supplements, Probiotic, Co-codamol, Paracetamol; Celecoxib and Amitriptyline hidden from the Log tab (still in Health); Probiotic not counted as daily (not logged since 5 Dec).
+
 ## v103 · 7 Dec 2026 (Claude)
 - Health › a medicine › What it seems to do (Ru: “I'd like to see information about poos as well… how do I differentiate more?”):
   - New rows: Poos: loose (type 5–7), in percentage points of that day's poos; Poos: average Bristol type; Poos: next day loose.

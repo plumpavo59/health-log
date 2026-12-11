@@ -1,4 +1,4 @@
-/* Life HQ phone app (Dashboard) · app.css v103: shared styles. Light and dark use the same variables; data-look applies Life HQ's Paper, Night and E-ink palettes. */
+/* Life HQ phone app (Dashboard) · app.css v104: shared styles. Light and dark use the same variables; data-look applies Life HQ's Paper, Night and E-ink palettes. */
 :root{
   --bg:#fff;--card:#fff;--ink:#202020;--on-ink:#fff;--text2:#3a3a3a;--muted:#575757;--muted2:#6e6e6e;--faint:#8a8a8a;
   --line:#b9b9b9;--line2:#d4d4d4;--line3:#e2e2e2;--soft:#f2f2f0;--hover:#eeeeec;--bad:#9b1c1c;--track:#c8c8c8;
@@ -899,3 +899,6 @@ html.share-mode .eyebrow{visibility:hidden}
 .sleep-prompt > .link-btn { flex:none; }
 #tabbar button[aria-busy=true]::after { content:'…'; position:absolute; top:2px; right:5px; color:var(--muted); }
 #tabbar button[aria-busy=true] { position:relative; }
+
+/* v104: one button per medicine for What it seems to do */
+.tr-fx{margin:10px 0 4px}.tr-fx>span{display:block;font-size:11.5px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted2);margin-bottom:6px}.tr-fx .tr-chips{flex-wrap:wrap}
