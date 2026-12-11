@@ -3,6 +3,9 @@
 Newest first. The version shows in Life HQ › Settings › Version (APP_VERSION in app.js, also version.json) and in the service worker cache name (sw.js).
 Older releases (v21–v88) are listed in Drive › _LIFE HQ › History › Life HQ history.
 
+## v105 · 11 Dec 2026 (Claude)
+- Back to Today by itself (Ru: the e-ink tablet “wasn't automatically on today when I woke up”): after 30 minutes without a tap, after 30 minutes in the background, after the device has slept, and when the day rolls over at 00:40, the app shows Today on today's date. Before, it stayed on whatever tab was last used (e.g. Log after a night check-in), and a day picked with ‹ › never went back to today. Not while a log window is open or something is typed.
+
 ## v104 · 11 Dec 2026 (Claude)
 - Medication preselects what's usually due (Ru: “every morning I'm taking the same pills… a mechanism to automatically select those”), from Log settings › Per day alone:
   - before 17:00, every daily medicine not yet logged today (your morning pills);

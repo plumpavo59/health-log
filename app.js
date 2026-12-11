@@ -1,4 +1,4 @@
-/* app.js v104 · Life HQ phone app (the Dashboard).
+/* app.js v105 · Life HQ phone app (the Dashboard).
    Life HQ phone app: Today (dashboard) and Health log in one page.
    Each Home Screen icon opens on its own tab and is paired separately (iPhone keeps
    each icon's storage apart). Talks only to the Ru - Inbox Receiver script. */
@@ -8,7 +8,7 @@ if (!Element.prototype.replaceChildren) Element.prototype.replaceChildren = func
 if (!DocumentFragment.prototype.replaceChildren) DocumentFragment.prototype.replaceChildren = Element.prototype.replaceChildren;
 if (!Object.fromEntries) Object.fromEntries = (it) => { const o = {}; for (const [k, v] of it) o[k] = v; return o; };
 if (!String.prototype.replaceAll) String.prototype.replaceAll = function (a, b) { return this.split(a).join(b); };
-const APP_VERSION = 'v104 · 11 Dec';   // also in version.json and sw.js
+const APP_VERSION = 'v105 · 11 Dec';   // also in version.json and sw.js
 const ROOT = document.documentElement;
 /* v40 share mode: a link ending #share=<receiver id> opens a view-only Health page for one person, who
    unlocks it with their own password (Sharing tab in the health tracker). Nothing can be logged from it. */
@@ -2610,7 +2610,8 @@ function renderAllTasks() {
 }
 
 setInterval(() => {
-  if (view !== 'today' || T.loading || !T.loadedDate || T.manual || !Conn.paired()) return;
+  if (view !== 'today' || T.loading || !T.loadedDate || !Conn.paired()) return;
+  if (T.manual) return;   // v105: browsing another day ends after 30 minutes idle or at the new day (goHomeIfIdle)
   if (londonWorkingDay(T.rolloverMinutes) !== T.loadedDate) { T.choice = null; loadDay(true); }
   // v102: a tablet left open on Today picks up a plan rearranged from the phone within five minutes.
   else if (!document.hidden && Date.now() - T.lastLoad > 300000) loadDay(false);
@@ -4569,8 +4570,39 @@ document.addEventListener('visibilitychange', () => {
     else if (!T.loading && Date.now() - T.lastLoad > 120000) loadDay(false);
   }
 });
+/* v105 (Ru, 11 Dec: the e-ink tablet "wasn't automatically on today when I woke up"): the app goes back to Today, on
+   today's date, after 30 minutes without a tap, after 30 minutes in the background, and when the day rolls over
+   (00:40). Not while a log window is open or something is being typed. */
+const HOME_IDLE_MS = 30 * 60000;
+let lastTouch = Date.now(), hiddenAt = 0, homeDay = '', lastTick = Date.now();
+// A tablet that slept (timers paused) catches up on the first tap after 30 minutes.
+['pointerdown', 'keydown', 'wheel'].forEach((ev) => document.addEventListener(ev, () => {
+  const idle = Date.now() - lastTouch;
+  lastTouch = Date.now();
+  const was = view;
+  if (idle >= HOME_IDLE_MS && view !== 'today') setTimeout(() => { if (view === was) goHomeIfIdle(true); }, 0);   // a tap that changed tab wins
+}, { passive: true, capture: true }));
+function goHomeIfIdle(force) {
+  if (SHARE_ID || document.hidden || !Conn.paired() || !tabOn('today')) return;
+  const day = londonWorkingDay(T.rolloverMinutes), newDay = Boolean(homeDay) && day !== homeDay;
+  homeDay = day;
+  if (!force && !newDay && Date.now() - lastTouch < HOME_IDLE_MS) return;
+  if (S.sheet || (document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.value)) return;
+  if (view !== 'today') showView('today');
+  if (T.manual || (T.loadedDate && T.loadedDate !== day)) { T.choice = null; T.manual = false; loadDay(true); }
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); return; }
+  const away = hiddenAt && Date.now() - hiddenAt >= HOME_IDLE_MS;
+  hiddenAt = 0;
+  if (away) { lastTouch = Date.now(); goHomeIfIdle(true); }
+});
+
 setInterval(() => {
+  const slept = Date.now() - lastTick > 5 * 60000;   // the device was asleep (timers paused)
+  lastTick = Date.now();
   if (document.hidden) return;
+  goHomeIfIdle(slept);
   if (view === 'log' && !S.timeOpen && !S.open && !S.sheet) logRenderSoft();
   if (queue.length) logFlush();
 }, 60000);
